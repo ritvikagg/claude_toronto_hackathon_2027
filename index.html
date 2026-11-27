@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Toronto Hackathon 2027</title>
+<meta name="description" content="Fly from Harbourfront to U of T. Claude Toronto Hackathon 2027.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,900;1,9..144,600;1,9..144,900&family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="booting">
+
+<canvas id="scene" aria-label="3D flight over Toronto from Harbourfront to the University of Toronto"></canvas>
+<div class="speed" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+<div class="scan" aria-hidden="true"></div>
+
+<!-- boot / intro -->
+<div class="boot" id="boot" aria-hidden="true">
+  <svg class="boot-burst" viewBox="-50 -50 100 100"><g id="burstRays"></g></svg>
+  <div class="boot-log" id="bootLog"></div>
+  <div class="boot-bar"><i id="bootBar"></i></div>
+</div>
+
+<header class="nav">
+  <span class="brand">Claude <span>TO/27</span></span>
+  <div class="nav-r">
+    <button class="snd" id="snd" type="button" aria-pressed="false" aria-label="Turn music on"><span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="snd-l">Sound off</span></button>
+    <a href="#register" class="btn btn-sm btn-glow" data-goto="5">Get on the list</a>
+  </div>
+</header>
+
+<!-- drone HUD -->
+<div class="hud" aria-hidden="true">
+  <div class="hud-row"><span class="rec"></span><span>DRONE CAM · LIVE</span><span id="hudTime">20:05</span></div>
+  <div class="hud-big" id="hudStop">HARBOURFRONT</div>
+  <div class="hud-row"><span>ALT <b id="hudAlt">0</b>m</span><span>SPD <b id="hudSpd">0</b>km/h</span><span>HDG <b id="hudHdg">N</b></span></div>
+  <div class="hud-meter"><i id="hudProg"></i></div>
+  <div class="hud-row hud-foot"><span id="hudCoord">43.6390°N 79.3810°W</span><span id="hudStep">1/6</span></div>
+</div>
+
+<!-- route progress -->
+<ol class="route" id="route" aria-label="Route">
+  <li class="on">Harbourfront</li>
+  <li>CN Tower</li>
+  <li>Union</li>
+  <li>City Hall</li>
+  <li>University Ave</li>
+  <li>U of T</li>
+</ol>
+
+<!-- ======= stop panels ======= -->
+<section class="panel panel-hero on" data-stop="0">
+  <p class="eyebrow"><span class="dot"></span>STOP 1/6 · HARBOURFRONT · 20:05</p>
+  <h1 class="glitch" data-text="Claude">Claude</h1>
+  <p class="kicker">TORONTO HACKATHON <b>2027</b></p>
+  <p class="sub">48 hours. One flight from the lake to U&nbsp;of&nbsp;T.</p>
+  <div class="row">
+    <a href="#register" class="btn btn-glow" data-goto="5">Get on the list</a>
+    <span class="chip">[DATES]</span>
+  </div>
+</section>
+
+<section class="panel" data-stop="1">
+  <p class="eyebrow"><span class="dot"></span>STOP 2/6 · CN TOWER · 20:40 · ABOUT</p>
+  <h2 class="scramble">48 hours. One city. <em>Bring an idea, or don't.</em></h2>
+  <p class="muted">Claude Toronto is a build weekend that starts on the waterfront and ends on campus. Find a team, ship something real, and leave with a story about 4&nbsp;AM.</p>
+  <div class="stats"><span><b data-count="48">48</b> hours</span><span><b>[N]</b> hackers</span><span><b>[$]</b> in prizes</span></div>
+</section>
+
+<section class="panel" data-stop="2">
+  <p class="eyebrow"><span class="dot"></span>STOP 3/6 · UNION · 21:15 · TRACKS</p>
+  <h2 class="scramble">Four lines leave Union.</h2>
+  <div class="lines">
+    <div><span class="bullet b1">1</span><span><b>Agents in the Wild</b><br><small>agents that finish the job</small></span></div>
+    <div><span class="bullet b2">2</span><span><b>Civic Toronto</b><br><small>transit, housing, health</small></span></div>
+    <div><span class="bullet b3">3</span><span><b>Creative Machines</b><br><small>music, games, art, stories</small></span></div>
+    <div><span class="bullet b4">4</span><span><b>Dev Tools</b><br><small>tools other hackers will steal</small></span></div>
+  </div>
+</section>
+
+<section class="panel panel-dark" data-stop="3">
+  <p class="eyebrow"><span class="dot"></span>STOP 4/6 · CITY HALL · 22:00 · PRIZES</p>
+  <h2 class="scramble">Prizes worth staying up&nbsp;for.</h2>
+  <div class="prize p1"><b>Grand prize</b><b>[$ AMOUNT]</b></div>
+  <div class="prize p2"><b>Runner-up</b><b>[$ AMOUNT]</b></div>
+  <div class="prize p3"><b>Best of each line ×4</b><b>[$ AMOUNT]</b></div>
+</section>
+
+<section class="panel panel-dark" data-stop="4">
+  <p class="eyebrow"><span class="dot"></span>STOP 5/6 · UNIVERSITY AVE · 23:00 · SCHEDULE</p>
+  <h2 class="scramble">The weekend runs up University&nbsp;Ave.</h2>
+  <ol class="sched">
+    <li><b>Union</b><span>Fri [TIME]</span><span>Doors, dinner</span></li>
+    <li><b>St Andrew</b><span>Fri [TIME]</span><span>Kickoff</span></li>
+    <li><b>Osgoode</b><span>Fri [TIME]</span><span>Hacking begins</span></li>
+    <li><b>St Patrick</b><span>Sat 00:00</span><span>Midnight ramen</span></li>
+    <li><b>Queen's Park</b><span>Sat [TIME]</span><span>Workshops</span></li>
+    <li><b>Museum</b><span>Sun [TIME]</span><span>Pencils down</span></li>
+    <li><b>St George</b><span>Sun [TIME]</span><span>Demos</span></li>
+  </ol>
+  <p class="cohost">Co-hosted by <b>UTMIST</b> <span>· U of T Machine Intelligence Student Team</span></p>
+</section>
+
+<section class="panel panel-dark panel-final" data-stop="5" id="register">
+  <p class="eyebrow"><span class="dot"></span>STOP 6/6 · U OF T, KING'S COLLEGE CIRCLE · 00:00</p>
+  <h2 class="big scramble">See you at <em>3&nbsp;AM.</em></h2>
+  <form class="signup" onsubmit="return false">
+    <label for="email" class="sr">Email</label>
+    <input id="email" type="email" placeholder="you@domain.com">
+    <button type="button" class="btn btn-glow">Get on the list</button>
+  </form>
+  <p class="cohost">Claude <i>×</i> <b>UTMIST</b> <span>· co-hosted at U of T</span></p>
+  <div class="faq"><span>Who can join?</span><span>Is it free?</span><span>Do I need a team?</span><span>Where do I sleep?</span></div>
+</section>
+
+<div class="fw-label" id="fwLabel" aria-hidden="true"><span>CO-HOSTED BY</span><b>UTMIST</b></div>
+
+<p class="hint" id="hint">Scroll to fly to the CN Tower <i>↓</i></p>
+
+<div class="ticker" aria-hidden="true"><div class="ticker-track" id="ticker"></div></div>
+
+<script src="vendor/three.min.js"></script>
+<script src="audio.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>
