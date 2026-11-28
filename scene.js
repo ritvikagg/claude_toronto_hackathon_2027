@@ -1459,6 +1459,8 @@
     if (window.ClaudeAudio) { ClaudeAudio.setLevel(0); ClaudeAudio.start(); ClaudeAudio.flight(D_DIVE); }   // music comes on with the first scroll
   }
   dUI.go.addEventListener('click', goDrop);
+  // a click or tap anywhere on the orbit screen also drops. A click lets the browser play audio, so the music starts with the dive
+  document.addEventListener('click', e => { if (drop.phase === 'space' && !e.target.closest('a, button:not(#dropGo), input')) goDrop(); });
 
   function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
   const setTxt = (el, v) => { if (el.textContent !== v) el.textContent = v; };
