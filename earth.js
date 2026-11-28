@@ -179,18 +179,6 @@ window.ClaudeSpace = function (THREE, opts = {}) {
     return cv;
   }
 
-  // a cloud deck over Toronto, lit orange from the city underneath
-  function paintClouds(W, H) {
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
-    for (let i = 0; i < 900; i++) {
-      const x = rand() * W, y = rand() * H, r = (0.02 + rand() * 0.08) * W;
-      const cx = x / W - 0.5, cy = y / H - 0.5, hole = Math.hypot(cx, cy) < 0.05 ? 0.35 : 1;   // a thin spot right over downtown
-      const rg = g.createRadialGradient(x, y, 0, x, y, r); const a = 0.05 * hole;
-      rg.addColorStop(0, `rgba(255,255,255,${a})`); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    return feather(cv, W * 0.18);
-  }
-
   /* ---------- three.js scene ---------- */
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x000004);
@@ -250,9 +238,20 @@ window.ClaudeSpace = function (THREE, opts = {}) {
     () => patch(BOX2, 64, texOf(feather(paint(2048 * S | 0, 1400 * S | 0, BOX2, 1), 120 * S)), 2, 1, 0, 2.4),
     () => patch(BOX3, 48, texOf(feather(paint(2048 * S | 0, 1500 * S | 0, BOX3, 2), 220 * S)), 3, 1, 0, 2.6)
   ];
-  const CBOX = { lon0: -80.1, lon1: -78.7, lat0: 43.25, lat1: 44.05 };
-  const clouds = patch(CBOX, 48, texOf(paintClouds(1024 * S | 0, 640 * S | 0)), 4, 0, 24, 0);
-  clouds.material.fragmentShader = clouds.material.fragmentShader.replace('vec3 c = t.rgb;', 'vec3 c = mix(vec3(0.20,0.22,0.30), vec3(1.0,0.55,0.32), 0.55) * t.a * 1.4; t.a = min(1.0, t.a * 1.5);');
+  // cloud deck over southern Ontario: stacked sheets you can see from orbit and then fall through
+  const CL = { lon0: -81.8, lon1: -77.0, lat0: 42.3, lat1: 45.0 };
+  const cloudTex = window.ClaudeClouds.texture(THREE, 512);
+
+  const CLOUD_ALTS = [11.5, 10.2, 8.9, 7.7, 6.4];
+  const cloudLayers = CLOUD_ALTS.map((a, i) => {
+    const phiS = (CL.lon0 + 180) * D2R, phiL = (CL.lon1 - CL.lon0) * D2R, thS = (90 - CL.lat1) * D2R, thL = (CL.lat1 - CL.lat0) * D2R;
+    const geo = new THREE.SphereGeometry(R + a, 72, 48, phiS, phiL, thS, thL);
+    const mat = window.ClaudeClouds.sheetMaterial(THREE, cloudTex, { repeat: [16 + i * 3, 12 + i * 2.2], offset: [i * 0.37, i * 0.61], cover: [0.36, 0.4, 0.46, 0.55, 0.66][i], tone: i / (CLOUD_ALTS.length - 1), feather: true });
+    const m = new THREE.Mesh(geo, mat); m.renderOrder = 4 + (CLOUD_ALTS.length - i); m.frustumCulled = false; scene.add(m); disposables.push(geo, mat);
+    return m;
+  });
+  // inside the deck: a screen-filling layer of the same cloud, so it's never a flat wash
+  const fogQuad = window.ClaudeClouds.fogQuad(THREE, cloudTex); scene.add(fogQuad); disposables.push(fogQuad.geometry, fogQuad.material);
 
   /* ---------- camera pose ---------- */
   const T = ll(43.645, -79.385), up0 = T.clone().normalize(), east = new THREE.Vector3(0, 1, 0).cross(up0).normalize(), north = up0.clone().cross(east).normalize();
@@ -266,14 +265,19 @@ window.ClaudeSpace = function (THREE, opts = {}) {
     upV.copy(eye).normalize().lerp(north, Math.pow(f, 3)).normalize();
     if (shake) { eye.addScaledVector(east, (Math.random() - 0.5) * shake * alt * 0.004); eye.addScaledVector(north, (Math.random() - 0.5) * shake * alt * 0.004); }
     cam.position.copy(eye); cam.up.copy(upV); cam.lookAt(look);
-    cam.near = Math.max(0.05, alt * 0.25); cam.far = 400000; cam.updateProjectionMatrix();
+    cam.near = Math.min(Math.max(0.02, alt * 0.25), 0.6 * Math.max(0.02, alt - 6.4)); cam.far = 400000; cam.updateProjectionMatrix();
     atmoU.uOp.value = THREE.MathUtils.smoothstep(alt, 60, 600);
-    clouds.material.uniforms.uOp.value = THREE.MathUtils.smoothstep(alt, 400, 60) * 0.9;
+    // the deck fades in as you come down out of orbit; once you're in it, the fog layer takes over
+    const vis = 0.55 + 0.45 * (1 - THREE.MathUtils.smoothstep(alt, 40, 900));
+    // upper layers are visible from orbit; the lower, thicker ones build in as you get close, so the deck thickens naturally
+    cloudLayers.forEach((m, i) => { const near = i < 2 ? 1 : 1 - THREE.MathUtils.smoothstep(alt, 25, 140 + i * 40); m.material.uniforms.uOp.value = vis * near * (alt < CLOUD_ALTS[i] ? 0.0 : 1); });
+    fogQuad.material.uniforms.uOp.value = 1 - THREE.MathUtils.smoothstep(alt, 7.0, 11.0);
+    return fogQuad.material.uniforms.uOp.value;
   }
   pose(1700, 0);
 
   return {
-    scene, cam, pose,
+    scene, cam, pose, fogQuad,
     // paints the next close-up patch; returns false once everything is painted
     more() { const f = deferred.shift(); if (f) f(); return deferred.length > 0; },
     resize() { cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); },

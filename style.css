@@ -143,6 +143,12 @@ body.night .scan { opacity: .12; }
 .drop-title { margin: 0; font: 900 clamp(48px, 9vw, 128px)/0.95 var(--serif); letter-spacing: -.02em; color: #FBF6F1; text-shadow: 0 0 40px rgba(224,98,63,.55), 0 0 2px rgba(255,255,255,.4); }
 .drop-count { margin-top: 18px; min-height: 1.1em; font: 700 clamp(44px, 7vw, 92px)/1 var(--mono); color: #F7A26B; text-shadow: 0 0 24px rgba(224,98,63,.9); }
 .drop-count.tick { animation: dropTick .8s cubic-bezier(.2,.8,.2,1) both; }
+.drop-count:empty { display: none; }
+.drop-go { margin-top: 30px; display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 24px; border-radius: 999px; border: 1px solid rgba(247,162,107,.6); background: rgba(224,98,63,.18); color: #FBECE0; font: 500 15px var(--mono); letter-spacing: .14em; text-transform: uppercase; cursor: pointer; box-shadow: 0 0 30px -6px rgba(224,98,63,.8); animation: sndCall 2s ease-in-out infinite; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.drop-go i { font-style: normal; display: inline-block; animation: nudge 1.2s ease-in-out infinite; }
+.drop-go:hover { background: rgba(224,98,63,.35); }
+.drop.diving .drop-go { opacity: 0; pointer-events: none; transition: opacity .3s; }
+@media (pointer: coarse) { .drop-go-l { font-size: 0; } .drop-go-l::after { content: 'Swipe to drop'; font-size: 14px; } }
 .drop-count.go { color: #FFF3E6; letter-spacing: .3em; padding-left: .3em; }
 .drop.diving .drop-mid { opacity: 0; transform: translateY(-50%) scale(1.25); transition-delay: .7s; }
 .drop-tele { position: absolute; left: 24px; bottom: 24px; display: flex; gap: 22px; flex-wrap: wrap; font-size: 13px; letter-spacing: .12em; color: #E8CBB8; padding: 12px 16px; border-radius: 14px; background: rgba(10,6,4,.45); border: 1px solid rgba(247,162,107,.25); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
@@ -154,8 +160,6 @@ body.night .scan { opacity: .12; }
 .drop-heat { position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0;
   background: radial-gradient(ellipse 70% 62% at 50% 50%, transparent 40%, rgba(255,120,40,.35) 70%, rgba(255,170,90,.85) 100%);
   mix-blend-mode: screen; animation: heatFlicker .09s steps(2) infinite; }
-.drop-veil { position: fixed; inset: 0; z-index: 4; pointer-events: none; opacity: 0;
-  background: #6E4E48 center / cover no-repeat; transform-origin: 50% 50%; will-change: transform, opacity; }
 body.booting .nav .btn, body.booting .ticker { opacity: 0; pointer-events: none; }
 @keyframes dropTick { 0% { opacity: 0; transform: scale(1.8); filter: blur(6px); } 30% { opacity: 1; transform: scale(1); filter: blur(0); } 100% { opacity: .85; transform: scale(.94); } }
 @keyframes heatFlicker { 50% { filter: brightness(1.15); } }
