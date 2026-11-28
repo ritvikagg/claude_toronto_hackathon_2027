@@ -1450,7 +1450,7 @@
     camPos.copy(posFor(STOPS[0])); camLook.copy(lookFor(STOPS[0])); applyTime(0, 0, 0); arrive(0);
   }
 
-  // the visitor starts the descent: scroll/swipe/arrow keys, or tap the prompt
+  // the visitor starts the descent with a click or tap (or Enter/Space), which also lets the browser start the music
   function goDrop() {
     if (drop.phase !== 'space' || drop.goT || !drop.t0) return;
     drop.goT = performance.now();
@@ -1553,7 +1553,7 @@
   let wheelAcc = 0, wheelTimer = 0;
   addEventListener('wheel', e => {
     e.preventDefault();
-    if (drop.phase === 'space') { if (e.deltaY > 6) goDrop(); return; }
+    if (drop.phase === 'space') return;   // the drop starts with a click or tap only, so the music can start with it
     if (!ready()) { wheelAcc = 0; return; }
     wheelAcc += e.deltaY;
     clearTimeout(wheelTimer); wheelTimer = setTimeout(() => (wheelAcc = 0), 200);
@@ -1563,14 +1563,14 @@
   let touchY = null;
   addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
   addEventListener('touchend', e => {
-    if (touchY != null && drop.phase === 'space' && Math.abs(touchY - e.changedTouches[0].clientY) > 30) { touchY = null; goDrop(); return; }
+    if (drop.phase === 'space') { touchY = null; return; }
     if (touchY == null || !ready()) return;
     const dy = touchY - e.changedTouches[0].clientY; touchY = null;
     if (dy > 40) flyTo(current + 1); else if (dy < -40) flyTo(current - 1);
   }, { passive: true });
   addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') return;
-    if (drop.phase === 'space' && ['ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key) && e.target.tagName !== 'BUTTON') { e.preventDefault(); goDrop(); return; }
+    if (drop.phase === 'space') { if ([' ', 'Enter'].includes(e.key) && e.target.tagName !== 'BUTTON') { e.preventDefault(); goDrop(); } else if (['ArrowDown', 'PageDown', 'ArrowUp', 'PageUp'].includes(e.key)) e.preventDefault(); return; }
     if (['ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); if (ready()) flyTo(current + 1); }
     if (['ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); if (ready()) flyTo(current - 1); }
   });
