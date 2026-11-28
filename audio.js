@@ -22,7 +22,9 @@
   let ctx = null, on = false, level = 0, pendingLevel = 0, timer = 0, nextT = 0, step = 0;
   let master, music, musicLP, pump, fx, revIn, dlyIn, noise;
   // the soundtrack file sits next to index.html; if it can't load, the built-in synth track plays instead
-  const TRACK_URL = window.CLAUDE_MUSIC || 'music.mp3', TRACK_GAIN = 0.85;
+  // the soundtrack: a copy next to index.html if there is one, otherwise streamed from the composer's site.
+  // "Simulacra" by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au
+  const TRACK_URLS = [window.CLAUDE_MUSIC || 'music.mp3', 'https://www.scottbuckley.com.au/library/wp-content/uploads/2025/03/Simulacra.mp3'], TRACK_GAIN = 0.85;
   let track = null, trackMode = '';                 // '' | 'pending' | 'web' (through Web Audio) | 'el' (plain <audio>) | 'synth'
   let airG, airLP, airLast = -1;
 
@@ -68,15 +70,16 @@
     trackMode = 'synth';
     if (on && !timer) { nextT = ctx.currentTime + 0.08; step = 0; timer = setInterval(tick, 25); }
   }
-  function startTrack() {
+  function startTrack(i = 0) {
     trackMode = 'pending';
-    const el = track = new Audio(); el.loop = true; el.preload = 'auto';
-    el.addEventListener('error', () => { if (track === el) { track = null; startSynth(); } }, { once: true });
-    el.src = TRACK_URL;
-    if (/^https?:$/.test(location.protocol)) {
+    const url = TRACK_URLS[i], el = track = new Audio(); el.loop = true; el.preload = 'auto';
+    el.addEventListener('error', () => { if (track !== el) return; track = null; if (i + 1 < TRACK_URLS.length) { startTrack(i + 1); if (on) fadeEl(TRACK_GAIN * 0.8, 600); } else startSynth(); }, { once: true });
+    el.src = url;
+    const sameOrigin = new URL(url, location.href).origin === location.origin;
+    if (/^https?:$/.test(location.protocol) && sameOrigin) {
       try { const src = ctx.createMediaElementSource(el), g = ctx.createGain(); g.gain.value = TRACK_GAIN; src.connect(g).connect(music); trackMode = 'web'; }
       catch (e) { trackMode = 'el'; }
-    } else trackMode = 'el';                           // opened from disk: the browser won't let Web Audio read the file, so play it directly
+    } else trackMode = 'el';                           // from disk or another site: the browser won't let Web Audio read it, so play it directly
     if (trackMode === 'el') el.volume = 0;
     el.play().catch(() => {});
   }
@@ -159,11 +162,22 @@
     while (nextT < ctx.currentTime + LOOK) { play(nextT); nextT += S16; step++; }
   }
 
+  // browsers only start sound after a click, tap or key press (a mouse-wheel scroll doesn't count), so if
+  // sound was switched on before that, it starts on the visitor's first interaction
+  let armed = false;
+  function armUnlock() {
+    if (armed || ctx.state === 'running') return;
+    armed = true;
+    const evs = ['pointerdown', 'keydown', 'touchend'];
+    const go = () => { if (!on) return; if (track) track.play().catch(() => {}); ctx.resume().then(() => { evs.forEach(e => removeEventListener(e, go, true)); armed = false; }); };
+    evs.forEach(e => addEventListener(e, go, true));
+  }
   function setOn(v) {
     on = v;
     if (on) {
       if (!ctx) build();
       ctx.resume();
+      armUnlock();
       if (!trackMode) startTrack();
       else if (trackMode === 'synth') startSynth();
       else if (track) track.play().catch(() => {});
@@ -187,6 +201,7 @@
       airG.gain.setTargetAtTime(0.03 + v * 0.26, t, 0.25); airLP.frequency.setTargetAtTime(450 + v * 2600, t, 0.3);
     },
     toggle() { setOn(!on); },
+    start() { if (!on) setOn(true); },
     setLevel(i) { pendingLevel = Math.max(0, Math.min(5, i)); if (!timer) level = pendingLevel; },
     // drone takes off: whoosh, and the music is filtered down then swept open for the landing
     flight(ms) {

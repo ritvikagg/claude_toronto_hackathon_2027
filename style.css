@@ -148,7 +148,8 @@ body.night .scan { opacity: .12; }
 .drop-go i { font-style: normal; display: inline-block; animation: nudge 1.2s ease-in-out infinite; }
 .drop-go:hover { background: rgba(224,98,63,.35); }
 .drop.diving .drop-go { opacity: 0; pointer-events: none; transition: opacity .3s; }
-@media (pointer: coarse) { .drop-go-l { font-size: 0; } .drop-go-l::after { content: 'Swipe to drop'; font-size: 14px; } }
+.go-touch { display: none; }
+@media (pointer: coarse) { .go-desk { display: none; } .go-touch { display: inline; } }
 .drop-count.go { color: #FFF3E6; letter-spacing: .3em; padding-left: .3em; }
 .drop.diving .drop-mid { opacity: 0; transform: translateY(-50%) scale(1.25); transition-delay: .7s; }
 .drop-tele { position: absolute; left: 24px; bottom: 24px; display: flex; gap: 22px; flex-wrap: wrap; font-size: 13px; letter-spacing: .12em; color: #E8CBB8; padding: 12px 16px; border-radius: 14px; background: rgba(10,6,4,.45); border: 1px solid rgba(247,162,107,.25); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
@@ -268,3 +269,9 @@ body.booting .panel, body.booting .hud, body.booting .route, body.booting .hint 
   .snd { min-height: 42px; padding: 0 12px; }
 }
 @media (max-width: 360px) { .brand span { display: none; } }
+
+/* music credit (CC-BY attribution) */
+.credit { margin: 14px 0 0; font: 400 11px/1.5 var(--mono); letter-spacing: .04em; opacity: .6; }
+.credit a, .drop-credit a { color: inherit; }
+.drop-credit { position: absolute; left: 50%; transform: translateX(-50%); top: 52px; margin: 0; font: 400 11px var(--mono); letter-spacing: .06em; color: #E8CBB8; opacity: .55; white-space: nowrap; }
+@media (max-width: 900px) { .drop-credit { bottom: auto; top: 110px; white-space: normal; text-align: center; width: 86%; font-size: 10px; } }

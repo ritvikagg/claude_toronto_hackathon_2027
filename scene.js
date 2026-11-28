@@ -1384,14 +1384,14 @@
   function endBoot() { booting = false; document.body.classList.remove('booting'); }
   // waits in orbit until the visitor scrolls/swipes, then: dive → re-entry → fall into the cloud deck → hand over to the city inside the cloud
   const drop = { phase: booting ? 'space' : 'done', space: null, t0: 0, goT: 0, spdKm: 27600, clouds: null, fog: null, paints: 0, zoom: 0 };
-  const D_DIVE = 6800, D_CITY = 6200, A0 = 1500, A1 = 7.0;
+  const D_DIVE = 6800, D_CITY = 8600, A0 = 1500, A1 = 7.0;
   const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
   const smoother = k => k * k * k * (k * (k * 6 - 15) + 10);
   const CLOUD_C = new THREE.Color(ClaudeClouds.MID);
 
   // the same cloud deck on the city side: sheets between y = 1850 and 1000 (≈3.7 km to 2 km), plus the in-cloud layer
   function buildCityClouds() {
-    const tex = ClaudeClouds.texture(THREE, 512), grp = new THREE.Group(), ys = [1760, 1560, 1360, 1160, 960, 760];
+    const tex = ClaudeClouds.texture(THREE, 512), grp = new THREE.Group(), ys = [1900, 1700, 1500, 1300, 1100, 900];
     ys.forEach((y, i) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), ClaudeClouds.sheetMaterial(THREE, tex, { repeat: [11, 11], offset: [i * 0.29, i * 0.53], cover: 0.62 - i * 0.05, tone: 0.35 + i * 0.12, feather: true }));
       m.rotation.x = -Math.PI / 2; m.position.set(-150, y, 100); m.renderOrder = 20 + i; grp.add(m);
@@ -1417,8 +1417,6 @@
     flying = false; flight = null; snapCam = true; hoverAmt = 1;
     camPos.copy(posFor(STOPS[0])); camLook.copy(lookFor(STOPS[0])); applyTime(0, 0, 0); arrive(0);
   }
-  $('dropSkip').addEventListener('click', skipDrop);
-  addEventListener('keydown', e => { if (e.key === 'Escape') skipDrop(); });
 
   // the visitor starts the descent: scroll/swipe/arrow keys, or tap the prompt
   function goDrop() {
@@ -1426,7 +1424,7 @@
     drop.goT = performance.now();
     dUI.count.textContent = 'DROP'; dUI.count.classList.remove('tick'); void dUI.count.offsetWidth; dUI.count.classList.add('tick', 'go');
     dropEl.classList.add('diving'); document.body.classList.add('dropping');
-    if (window.ClaudeAudio) ClaudeAudio.flight(D_DIVE);
+    if (window.ClaudeAudio) { ClaudeAudio.setLevel(0); ClaudeAudio.start(); ClaudeAudio.flight(D_DIVE); }   // music comes on with the first scroll
   }
   dUI.go.addEventListener('click', goDrop);
 
@@ -1465,12 +1463,17 @@
     drop.space.dispose(); drop.space = null;
     drop.phase = 'city'; drop.cityT0 = now;
     [drop.clouds, drop.fog] = buildCityClouds();
-    const p0 = V(-130, 1900, 30), end = posFor(STOPS[0]);
-    camPos.copy(p0); camLook.copy(lookFor(STOPS[0]));
+    // drop out of the cloud base over the harbour, level off up high, then swing round to the CN Tower and glide in from the lake
+    const p0 = V(-200, 2050, 330), end = posFor(STOPS[0]), stopLook = lookFor(STOPS[0]), towerTop = V(-175, 235, 85), tgt = new THREE.Vector3(), qLook = new THREE.Quaternion();
+    camPos.copy(p0); camLook.copy(stopLook);
     aimer.position.copy(p0); aimer.up.set(0, 0, -1); aimer.lookAt(p0.x, 0, p0.z - 1); const qDown = aimer.quaternion.clone(); aimer.up.set(0, 1, 0);
-    aimer.position.copy(end); aimer.lookAt(lookFor(STOPS[0]));
-    flight = { from: 0, to: 0, start: now, dur: D_CITY, path: new THREE.CatmullRomCurve3([p0, V(-170, 1150, 120), V(-250, 420, 330), end.clone()]), lookTo: lookFor(STOPS[0]).clone(), qFrom: qDown, qTo: aimer.quaternion.clone(),
-      ease: p => 1 - Math.pow(1 - p, 2.6), qEase: p => smooth(0.3, 0.92, p), kick: p => 0.35 * Math.pow(1 - p, 1.2) };
+    flight = { from: 0, to: 0, start: now, dur: D_CITY, path: new THREE.CatmullRomCurve3([p0, V(-230, 1150, 420), V(-270, 640, 570), V(-305, 470, 640), end.clone()]), lookTo: stopLook.clone(),
+      ease: p => 1 - Math.pow(1 - p, 2.2), kick: p => 0.35 * Math.pow(1 - p, 1.2),
+      qFn: (p, out) => {
+        tgt.copy(towerTop).lerp(stopLook, smooth(0.55, 1, p));
+        aimer.position.copy(camera.position); aimer.lookAt(tgt); qLook.copy(aimer.quaternion);
+        return out.slerpQuaternions(qDown, qLook, smooth(0.12, 0.45, p));
+      } };
     camera.quaternion.copy(qDown); snapCam = false;
     flying = true; document.body.classList.add('flying'); setPanel(-1);
     dropEl.classList.add('city');
@@ -1479,13 +1482,13 @@
   // runs after the flight update each frame: fog and cloud layers clear as the camera drops out of the cloud base
   function dropCity(now) {
     const p = Math.min(1, (now - drop.cityT0) / D_CITY), y = camera.position.y;
-    const clear = smooth(1600, 700, y);               // 0 inside the cloud, 1 once below its base: the city shows through the gaps on the way
+    const clear = smooth(1750, 850, y);               // 0 inside the cloud, 1 once below its base: the city shows through the gaps on the way
     scene.fog.color.lerp(CLOUD_C, 1 - smooth(0.55, 1, clear));   // stays cloud-coloured until you're clear of it
     scene.fog.near = 600 * clear; scene.fog.far = 40 + 4560 * Math.pow(clear, 1.6);
     if (drop.fog) {
       drop.zoom += 0.016 * (1 - p);
       const u = drop.fog.material.uniforms; u.uZoom.value = drop.zoom; u.uAspect.value = innerWidth / innerHeight;
-      u.uOp.value = 1 - smooth(1880, 1700, y);         // the streaming in-cloud layer hands over to the real sheets
+      u.uOp.value = 1 - smooth(2030, 1850, y);         // the streaming in-cloud layer hands over to the real sheets
     }
     if (drop.clouds) drop.clouds.children.forEach(c => { c.material.uniforms.uOp.value = 1 - smooth(0.7, 0.95, p); });
     if (p > 0.15 && booting) endBoot();                 // HUD fades in once the city starts to show
@@ -1589,7 +1592,7 @@
     const hover = reduce ? 0 : hoverAmt;
     camera.position.set(camPos.x + Math.sin(t * 0.6) * 1.4 * hover, camPos.y + Math.sin(t * 1.1) * 1.0 * hover, camPos.z + Math.cos(t * 0.5) * 1.4 * hover);
     if (flying && flight) {
-      aimQ.slerpQuaternions(flight.qFrom, flight.qTo, (flight.qEase || ease)(fp));
+      if (flight.qFn) flight.qFn(fp, aimQ); else aimQ.slerpQuaternions(flight.qFrom, flight.qTo, (flight.qEase || ease)(fp));
       const tan = flight.path.getTangent((flight.ease || ease)(fp));
       aimQ.multiply(rollQ.setFromAxisAngle(zAxis, -tan.x * 0.12 * kick)); // banking that is zero at both ends
     } else {
