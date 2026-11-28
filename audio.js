@@ -164,7 +164,7 @@
 
   // browsers only start sound after a click, tap or key press (a mouse-wheel scroll doesn't count), so if
   // sound was switched on before that, it starts on the visitor's first interaction
-  let armed = false;
+  let armed = false, started = false, want = true;
   function armUnlock() {
     if (armed || ctx.state === 'running') return;
     armed = true;
@@ -192,7 +192,8 @@
   }
 
   const api = {
-    get on() { return on; },
+    // sound is on by default, but nothing plays until the drop starts (start()); toggling before that just flips the preference
+    get on() { return started ? on : want; },
     get _ctx() { return ctx; }, get _out() { return master; }, get _mode() { return trackMode; },   // used by the test harness
     // called every frame with how hard the drone is flying (0 hovering .. 1 full speed)
     air(v) {
@@ -200,8 +201,8 @@
       airLast = v; const t = ctx.currentTime;
       airG.gain.setTargetAtTime(0.03 + v * 0.26, t, 0.25); airLP.frequency.setTargetAtTime(450 + v * 2600, t, 0.3);
     },
-    toggle() { setOn(!on); },
-    start() { if (!on) setOn(true); },
+    toggle() { if (!started) { want = !want; document.dispatchEvent(new CustomEvent('claudeaudio', { detail: { on: want } })); } else setOn(!on); },
+    start() { if (started) return; started = true; if (want) setOn(true); },
     setLevel(i) { pendingLevel = Math.max(0, Math.min(5, i)); if (!timer) level = pendingLevel; },
     // drone takes off: whoosh, and the music is filtered down then swept open for the landing
     flight(ms) {

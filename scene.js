@@ -9,10 +9,15 @@
 
   /* ================= renderer / scene / camera ================= */
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  // resolution adapts to the device: start at up to 1.5x, then step down (or back up) to hold a smooth frame rate
+  const DPR_MAX = Math.min(devicePixelRatio || 1, 1.5);
+  const quality = { pr: DPR_MAX, ema: 16, frames: 0, last: 0, ups: 0, locked: /[?&]hq\b/.test(location.search) };
+  renderer.setPixelRatio(quality.pr);
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false;   // re-rendered only while the camera moves (see frame)
+  renderer.shadowMap.needsUpdate = true;
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
@@ -25,7 +30,7 @@
   const hemi = new THREE.HemisphereLight(0xFFF1E4, 0x8A6A5A, 0.7);
   const sun = new THREE.DirectionalLight(0xFFD2A8, 1.1);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -520, right: 520, top: 520, bottom: -520, near: 10, far: 2600 });
   sun.shadow.bias = -0.0006;
   scene.add(hemi, sun, sun.target);
@@ -615,7 +620,13 @@
   [[-128, 0.4, 0.3], [-112, -0.3, -0.2], [-96, 0.25, 0.35]].forEach(([x, rz, rx], i) => { const c = box(16, 22, 14, romM, x, 4, -1332 - i * 1.5); c.rotation.z = rz; c.rotation.x = rx; });
 
   // warm floodlights that come on at night (University College, the Legislature, City Hall)
-  const floods = [[kcX, 14, -1040, 230], [0, 14, -985, 200], [160, 12, -425, 180]].map(([x, y, z, d]) => { const l = new THREE.PointLight(0xFFB476, 0, d, 1.2); l.position.set(x, y, z); scene.add(l); return l; });
+  const floodMat = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+    const rg = g.createRadialGradient(64, 64, 0, 64, 64, 64); rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.35, 'rgba(255,255,255,.45)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+    return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: 0xFFB476, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  })();
+  const floods = [[kcX, -1040, 230], [0, -985, 200], [160, -425, 180]].map(([x, z, d]) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(d * 1.2, d * 1.2), floodMat); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.8, z); m.renderOrder = 2; scene.add(m); return m; });
 
   /* ================= city fill: blocks between real streets ================= */
   const keepOut = [
@@ -1241,7 +1252,7 @@
       const v = renderer.getDrawingBufferSize(new THREE.Vector2()); W = v.x; H = v.y;
       [main, h1, h2, q1, q2].forEach(r => r && r.dispose());
       main = new THREE.WebGLRenderTarget(W, H, Object.assign({}, rtOpts, { depthBuffer: true }));
-      if (renderer.capabilities.isWebGL2) main.samples = 4;
+      if (renderer.capabilities.isWebGL2) main.samples = quality.pr > 1.2 ? 2 : 4;
       h1 = new THREE.WebGLRenderTarget(W >> 1, H >> 1, rtOpts); h2 = h1.clone();
       q1 = new THREE.WebGLRenderTarget(W >> 2, H >> 2, rtOpts); q2 = q1.clone();
     }
@@ -1266,8 +1277,28 @@
         pass(comp, null);
       } catch (e) { ok = false; console.warn('bloom disabled', e); }
     }
-    return { render, size };
+    // render the city once into the offscreen buffer, with the exact settings of a real frame, so no shader compiles mid-flight
+    function warm(sc, cm) {
+      const tm = renderer.toneMapping;
+      try {
+        renderer.toneMapping = THREE.NoToneMapping; renderer.setRenderTarget(ok ? main : null);
+        renderer.compile(sc, cm);
+        sc.traverse(o => { const ms = o.material ? [].concat(o.material) : []; ms.forEach(m => ['map', 'emissiveMap', 'alphaMap', 'roughnessMap', 'normalMap'].forEach(k => m[k] && m[k].isTexture && renderer.initTexture(m[k]))); });
+        renderer.shadowMap.needsUpdate = true; renderer.render(sc, cm);
+      } catch (e) { console.warn('warm-up skipped', e); }
+      renderer.toneMapping = tm; renderer.setRenderTarget(null);
+    }
+    return { render, size, warm };
   })();
+  function applyQuality() { renderer.setPixelRatio(quality.pr); renderer.setSize(innerWidth, innerHeight, false); post.size(); }
+  // frame-time watcher: a long hitch (tab switch, a compile) is ignored, a sustained slow frame rate lowers resolution
+  function tuneQuality(now, dtMs) {
+    if (dtMs > 200 || quality.locked) return;
+    quality.ema += (dtMs - quality.ema) * 0.05; quality.frames++;
+    if (quality.frames < 45 || now - quality.last < 1500) return;
+    if (quality.ema > 25 && quality.pr > 0.6) { quality.pr = Math.max(0.6, quality.pr * 0.8); quality.last = now; quality.frames = 0; applyQuality(); }
+    else if (quality.ema < 12.5 && quality.pr < DPR_MAX && quality.ups < 3) { quality.pr = Math.min(DPR_MAX, quality.pr * 1.15); quality.ups++; quality.last = now; quality.frames = 0; applyQuality(); }
+  }
 
   /* ================= stops ================= */
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -1307,10 +1338,10 @@
     allMats.forEach(m => { m.envMapIntensity = (m.userData.env ?? 0.4) * (1.25 - g * 0.35); });
     M.coral.emissiveIntensity = 0.6 + g * 3.2;
     lampMat.opacity = Math.max(0, g - 0.1);
-    floods.forEach(l => { l.intensity = Math.max(0, g - 0.3) * 3.2; });
+    floodMat.opacity = Math.max(0, g - 0.3) * 0.55;
     water.material.color.copy(mixColor(0x2C6272, 0x163A48, g));
     progress = a + (b - a) * t;
-    document.body.style.background = '#' + sky.getHexString();
+    const bg = '#' + sky.getHexString(); if (bg !== applyTime.bg) { applyTime.bg = bg; document.body.style.background = bg; }
     document.body.classList.toggle('night', g > 0.5);
   }
   applyTime(0, 0, 0);
@@ -1351,7 +1382,8 @@
     panels.forEach(p => { const on = +p.dataset.stop === i; if (on && !p.classList.contains('on')) reveal(p); p.classList.toggle('on', on); });
     if (i < 0) return;
     routeItems.forEach((li, k) => { li.classList.toggle('on', k === i); li.classList.toggle('done', k < i); });
-    hint.innerHTML = STOPS[i].hint + (i === STOPS.length - 1 ? ' <i>↑</i>' : ' <i>↓</i>');
+    // touch screens say swipe, everything else says scroll
+    hint.innerHTML = (matchMedia('(pointer: coarse)').matches ? STOPS[i].hint.replace(/^Scroll up/, 'Swipe down').replace(/^Scroll/, 'Swipe') : STOPS[i].hint) + (i === STOPS.length - 1 ? ' <i>↑</i>' : ' <i>↓</i>');
     hud.stop.textContent = STOPS[i].name; hud.time.textContent = STOPS[i].time; hud.step.textContent = (i + 1) + '/' + STOPS.length;
   }
   // headline "decode" effect: letters scramble, then lock in left to right
@@ -1429,15 +1461,26 @@
   dUI.go.addEventListener('click', goDrop);
 
   function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
+  const setTxt = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+  // get the city onto the GPU (shaders, textures, geometry, cloud deck) while Earth is on screen, so the hand-over doesn't stutter
+  function warmCity() {
+    drop.warmed = true;
+    if (!drop.clouds) [drop.clouds, drop.fog] = buildCityClouds();
+    const p = camera.position.clone(), q = camera.quaternion.clone();
+    camera.position.set(-200, 2050, 330); camera.lookAt(-200, 0, 329); camera.updateMatrixWorld(); post.warm(scene, camera);
+    camera.position.copy(posFor(STOPS[0])); camera.lookAt(lookFor(STOPS[0])); camera.updateMatrixWorld(); post.warm(scene, camera);
+    camera.position.copy(p); camera.quaternion.copy(q);
+  }
   function dropFrame(now) {
     if (!drop.t0) { drop.t0 = now; dropEl.classList.add('live'); }
     const t = now - drop.t0, sp = drop.space;
     if (drop.paints < 2 && t > 250 + drop.paints * 900) { drop.paints++; sp.more(); }
+    else if (!drop.warmed && (drop.goT || t > 2000)) warmCity();
     let alt, f = 0, plasma = 0, k = 0;
     if (!drop.goT) {
       // holding in orbit: a slow drift so it's alive while waiting
       alt = A0 + 60 + Math.sin(t * 0.0005) * 25;
-      dUI.status.textContent = 'HOLDING ORBIT · READY';
+      setTxt(dUI.status, 'HOLDING ORBIT · READY');
       drop.spdKm = 27600;
     } else {
       k = Math.min(1, (now - drop.goT) / D_DIVE);
@@ -1445,15 +1488,15 @@
       alt = A0 * Math.pow(A1 / A0, smoother(k));
       f = 1 - (alt - A1) / (A0 - A1);
       plasma = smooth(0.08, 0.3, k) * (1 - smooth(0.55, 0.75, k));
-      dUI.status.textContent = k < 0.08 ? 'DEORBIT BURN' : plasma > 0.4 ? 'RE-ENTRY · HOLD ON' : alt > 14 ? 'DESCENDING' : 'IN THE CLOUDS';
+      setTxt(dUI.status, k < 0.08 ? 'DEORBIT BURN' : plasma > 0.4 ? 'RE-ENTRY · HOLD ON' : alt > 14 ? 'DESCENDING' : 'IN THE CLOUDS');
       drop.spdKm = 900 + 26700 * Math.pow(1 - smooth(0.2, 0.85, k), 1.6);
     }
     const inCloud = sp.pose(alt, f, reduce ? 0 : plasma * 1.4);
     drop.zoom += (alt < 30 ? 0.016 * (1 - k * 0.4) : 0);
     sp.fogQuad.material.uniforms.uZoom.value = drop.zoom; sp.fogQuad.material.uniforms.uAspect.value = innerWidth / innerHeight;
-    dUI.alt.textContent = alt < 20 ? alt.toFixed(1) : fmt(alt); dUI.spd.textContent = fmt(drop.spdKm);
-    dropHeat.style.opacity = plasma.toFixed(3);
-    document.body.style.setProperty('--kick', (drop.goT ? Math.sin(Math.PI * Math.min(1, k * 1.15)) * 0.9 : 0).toFixed(3));
+    if (now - (dropFrame.hud || 0) > 90) { dropFrame.hud = now; dUI.alt.textContent = alt < 20 ? alt.toFixed(1) : fmt(alt); dUI.spd.textContent = fmt(drop.spdKm); }
+    dropHeat.style.display = plasma > 0.004 ? 'block' : 'none'; if (plasma > 0.004) dropHeat.style.opacity = (plasma * (reduce ? 1 : 0.86 + Math.random() * 0.14)).toFixed(3);
+    setKick(drop.goT ? Math.sin(Math.PI * Math.min(1, k * 1.15)) * 0.9 : 0);
     if (window.ClaudeAudio) ClaudeAudio.air(drop.goT ? Math.sin(Math.PI * Math.min(1, k * 1.1)) : 0);
     post.render(0.95, reduce ? 0 : 0.003 + plasma * 0.018, sp.scene, sp.cam);
     if (k > 0.8 && inCloud > 0.97) startDropCity(now);
@@ -1462,7 +1505,7 @@
   function startDropCity(now) {
     drop.space.dispose(); drop.space = null;
     drop.phase = 'city'; drop.cityT0 = now;
-    [drop.clouds, drop.fog] = buildCityClouds();
+    if (!drop.clouds) [drop.clouds, drop.fog] = buildCityClouds();
     // drop out of the cloud base over the harbour, level off up high, then swing round to the CN Tower and glide in from the lake
     const p0 = V(-200, 2050, 330), end = posFor(STOPS[0]), stopLook = lookFor(STOPS[0]), towerTop = V(-175, 235, 85), tgt = new THREE.Vector3(), qLook = new THREE.Quaternion();
     camPos.copy(p0); camLook.copy(stopLook);
@@ -1500,7 +1543,7 @@
     catch (e) { console.warn('space intro unavailable', e); drop.phase = 'done'; }
     panels.forEach(p => p.classList.remove('on'));
     if (drop.phase === 'done') skipDropFallback();
-  } else { endBoot(); dropEl.classList.add('gone'); }
+  } else { endBoot(); dropEl.classList.add('gone'); setPanel(0); }
   function skipDropFallback() { dropEl.classList.add('gone'); endBoot(); camPos.set(-60, 520, 1500); camLook.set(-150, 140, 85); camera.position.copy(camPos); camera.lookAt(camLook); snapCam = false; startFlight(0, 0, performance.now(), 4600); }
 
   /* ================= input: scroll / swipe / keys ================= */
@@ -1549,6 +1592,8 @@
     dropHold: ms => { drop.hold = ms; },
     dropGo: () => goDrop(),
     get dropPhase() { return drop.phase; },
+    get quality() { return { pr: quality.pr, ema: Math.round(quality.ema) }; },
+    stats: () => { const ar = renderer.info.autoReset; renderer.info.autoReset = false; renderer.info.reset(); renderer.setRenderTarget(null); renderer.render(scene, camera); const r = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pts: renderer.info.render.points, programs: renderer.info.programs.length, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries, pr: renderer.getPixelRatio() }; renderer.info.autoReset = ar; return r; },
     jump: i => { finishDrop(); endBoot(); snapCam = true; hoverAmt = 1; camPos.copy(posFor(STOPS[i])); camLook.copy(lookFor(STOPS[i])); applyTime(i, i, 0); arrive(i); },
     view: (p, l, i = current) => { finishDrop(); endBoot(); snapCam = true; hoverAmt = 1; flying = false; flight = null; camPos.set(...p); camLook.set(...l); applyTime(i, i, 0); } };
 
@@ -1570,8 +1615,11 @@
   let lastT = performance.now(), spd = 0;
   // grid → lat/lon for the HUD readout (inverse of the layout transform)
   const toLatLon = (x, z) => { const ge = (x - 145) * 2, gn = -z * 2, c = Math.cos(0.29147), s = Math.sin(0.29147); const e = ge * c - gn * s, n = ge * s + gn * c; return [43.6453 + n / 110540, -79.3806 + e / (Math.cos(0.76175) * 111320)]; };
+  const speedEl = document.querySelector('.speed'); let kickShown = -1, hudT = 0, frameN = 0;
+  function setKick(k) { const v = Math.round(k * 90) / 100; if (v === kickShown) return; kickShown = v; speedEl.style.display = v > 0.01 ? 'block' : 'none'; speedEl.style.opacity = v; }
   function frame(now) {
-    const t = now / 1000, dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+    tuneQuality(now, now - lastT);
+    const t = now / 1000, dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; frameN++;
     if (drop.hold != null) {   // test hook: pin the intro at a given moment
       if (drop.phase === 'space') { if (!drop.goT && drop.t0) goDrop(); if (drop.goT) drop.goT = now - drop.hold; }
       else if (drop.phase === 'city' && flight) flight.start = drop.cityT0 = now - (drop.hold - D_DIVE);
@@ -1603,7 +1651,8 @@
     if (snapCam) { camera.quaternion.copy(aimQ); snapCam = false; }
     else camera.quaternion.slerp(aimQ, 1 - Math.exp(-dt * 9));
     camera.fov = 50 + (reduce ? 0 : kick * 16); camera.updateProjectionMatrix();
-    document.body.style.setProperty('--kick', kick.toFixed(3));
+    setKick(kick);
+    renderer.shadowMap.needsUpdate = flying ? frameN % 2 === 0 : frameN % 10 === 0;
     if (window.ClaudeAudio) ClaudeAudio.air(kick);
     skyDome.position.copy(camera.position);
     sun.target.position.copy(camLook).setY(0);
@@ -1637,6 +1686,7 @@
 
     // HUD telemetry
     const rawSpd = camera.position.distanceTo(lastCam) / Math.max((now - frame.last) / 1000, 1e-3) * 2 * 3.6; spd = rawSpd > 4000 ? 0 : THREE.MathUtils.lerp(spd, rawSpd, 0.2); frame.last = now; lastCam.copy(camera.position);
+    if (now - hudT > 100) { hudT = now;
     hud.spd.textContent = Math.round(Math.min(spd, 1200));
     hud.alt.textContent = Math.round(camera.position.y * 2);
     camera.getWorldDirection(dirV);
@@ -1644,7 +1694,7 @@
     hud.hdg.textContent = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(ang / 45) % 8];
     const [la, lo] = toLatLon(camera.position.x, camera.position.z);
     hud.coord.textContent = la.toFixed(4) + '°N ' + Math.abs(lo).toFixed(4) + '°W';
-    hud.prog.style.width = (progress / (STOPS.length - 1) * 100).toFixed(1) + '%';
+    hud.prog.style.width = (progress / (STOPS.length - 1) * 100).toFixed(1) + '%'; }
 
     post.render(glowNow, reduce ? 0 : 0.004 + kick * 0.012);
     requestAnimationFrame(frame);
