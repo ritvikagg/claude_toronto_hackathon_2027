@@ -129,15 +129,43 @@ body.flying .hint { opacity: 0; }
 .scan { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: .07; background: repeating-linear-gradient(0deg, #000 0 1px, transparent 1px 3px); mix-blend-mode: overlay; }
 body.night .scan { opacity: .12; }
 
-/* boot screen */
-.boot { position: fixed; inset: 0; z-index: 100; display: grid; place-content: center; justify-items: center; gap: 22px; background: radial-gradient(circle at 50% 45%, #2A140E 0%, #0E0705 70%); color: #FBECE0; font-family: var(--mono); transition: opacity .8s ease, visibility .8s; }
-.boot.done { opacity: 0; visibility: hidden; }
-.boot-burst { width: 120px; height: 120px; animation: spin-slow 2.4s linear infinite; filter: drop-shadow(0 0 18px rgba(224,98,63,.8)); }
-.boot-log { min-height: 110px; width: min(420px, 86vw); font-size: 13px; line-height: 1.7; letter-spacing: .06em; color: #E8CBB8; }
-.boot-log b { color: #7CF2A0; font-weight: 700; }
-.boot-log i { font-style: normal; animation: blink .8s steps(2) infinite; }
-.boot-bar { width: min(420px, 86vw); height: 4px; border-radius: 4px; background: rgba(251,236,224,.12); overflow: hidden; }
-.boot-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #C0482A, #F7A26B); box-shadow: 0 0 14px #E0623F; }
+/* intro: orbital drop */
+.drop { position: fixed; inset: 0; z-index: 100; color: #FBECE0; font-family: var(--mono); background: #02040A; transition: background 1.2s ease, opacity .7s ease, visibility .7s; pointer-events: none; }
+.drop.live { background: transparent; }
+.drop.gone { opacity: 0; visibility: hidden; }
+.drop.gone * { pointer-events: none !important; }
+.drop.city .drop-tele, .drop.city .drop-top, .drop.city .drop-mid { opacity: 0; transition: opacity .3s; }
+.drop > * { pointer-events: auto; }
+.drop-top { position: absolute; top: 26px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; font-size: 12px; letter-spacing: .22em; color: #E8CBB8; white-space: nowrap; }
+.drop-mid { position: absolute; left: 0; right: 0; top: 38%; transform: translateY(-50%); display: grid; justify-items: center; text-align: center; padding: 0 20px; transition: opacity .5s ease, transform .6s ease; }
+.drop-kicker { margin: 0 0 14px; font-size: 13px; letter-spacing: .2em; text-transform: uppercase; color: #F7A26B; }
+.drop-kicker span { color: #FBECE0; opacity: .75; margin-left: .6em; }
+.drop-title { margin: 0; font: 900 clamp(48px, 9vw, 128px)/0.95 var(--serif); letter-spacing: -.02em; color: #FBF6F1; text-shadow: 0 0 40px rgba(224,98,63,.55), 0 0 2px rgba(255,255,255,.4); }
+.drop-count { margin-top: 18px; min-height: 1.1em; font: 700 clamp(44px, 7vw, 92px)/1 var(--mono); color: #F7A26B; text-shadow: 0 0 24px rgba(224,98,63,.9); }
+.drop-count.tick { animation: dropTick .8s cubic-bezier(.2,.8,.2,1) both; }
+.drop-count.go { color: #FFF3E6; letter-spacing: .3em; padding-left: .3em; }
+.drop.diving .drop-mid { opacity: 0; transform: translateY(-50%) scale(1.25); transition-delay: .7s; }
+.drop-tele { position: absolute; left: 24px; bottom: 24px; display: flex; gap: 22px; flex-wrap: wrap; font-size: 13px; letter-spacing: .12em; color: #E8CBB8; padding: 12px 16px; border-radius: 14px; background: rgba(10,6,4,.45); border: 1px solid rgba(247,162,107,.25); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.drop-tele b { color: #F7A26B; font-variant-numeric: tabular-nums; }
+.drop-status { color: #FBF6F1; }
+.drop.diving .drop-status { animation: blink .5s steps(2) infinite; }
+.drop-skip { position: absolute; right: 24px; bottom: 24px; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(251,236,224,.35); background: rgba(10,6,4,.45); color: #FBECE0; font: 500 14px var(--sans); cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.drop-skip:hover { background: rgba(224,98,63,.35); }
+.drop-heat { position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse 70% 62% at 50% 50%, transparent 40%, rgba(255,120,40,.35) 70%, rgba(255,170,90,.85) 100%);
+  mix-blend-mode: screen; animation: heatFlicker .09s steps(2) infinite; }
+.drop-veil { position: fixed; inset: 0; z-index: 4; pointer-events: none; opacity: 0;
+  background: #6E4E48 center / cover no-repeat; transform-origin: 50% 50%; will-change: transform, opacity; }
+body.booting .nav .btn, body.booting .ticker { opacity: 0; pointer-events: none; }
+@keyframes dropTick { 0% { opacity: 0; transform: scale(1.8); filter: blur(6px); } 30% { opacity: 1; transform: scale(1); filter: blur(0); } 100% { opacity: .85; transform: scale(.94); } }
+@keyframes heatFlicker { 50% { filter: brightness(1.15); } }
+@media (max-width: 560px) {
+  .drop-top { top: 74px; font-size: 10px; letter-spacing: .16em; }
+  .drop-kicker { font-size: 11px; letter-spacing: .14em; }
+  .drop-kicker span { display: block; margin: 6px 0 0; }
+  .drop-tele { left: 12px; right: 12px; bottom: 76px; gap: 6px 14px; font-size: 11px; justify-content: center; }
+  .drop-skip { right: 50%; transform: translateX(50%); bottom: 18px; }
+}
 body.booting .panel, body.booting .hud, body.booting .route, body.booting .hint { opacity: 0 !important; }
 .hud, .route, .hint { transition: opacity .6s ease; }
 
@@ -199,7 +227,7 @@ body.booting .panel, body.booting .hud, body.booting .route, body.booting .hint 
 }
 @media (prefers-reduced-motion: reduce) {
   .speed, .px-trail { display: none; }
-  .panel::before, .btn-glow, .btn-glow::after, .glitch::before, .glitch::after, .ticker-track, .boot-burst { animation: none; }
+  .panel::before, .btn-glow, .btn-glow::after, .glitch::before, .glitch::after, .ticker-track, .drop-heat { animation: none; }
 }
 
 /* ---------- UTMIST co-host ---------- */
@@ -225,7 +253,7 @@ body.booting .panel, body.booting .hud, body.booting .route, body.booting .hint 
 .snd.on .eq i:nth-child(2) { animation-delay: -.3s; } .snd.on .eq i:nth-child(3) { animation-delay: -.6s; } .snd.on .eq i:nth-child(4) { animation-delay: -.15s; }
 @keyframes eqb { 0%, 100% { height: 4px; } 50% { height: 14px; } }
 @keyframes sndCall { 0%, 100% { box-shadow: 0 0 0 0 rgba(224,98,63,0); } 50% { box-shadow: 0 0 0 6px rgba(224,98,63,.22); } }
-body.booting .snd { opacity: 0; pointer-events: none; }
+
 @media (max-width: 560px) { .snd-l { display: none; } .snd { padding: 0 13px; } .nav-r { gap: 8px; } }
 @media (prefers-reduced-motion: reduce) { .snd:not(.on), .snd.on .eq i { animation: none; } }
 .brand, .nav .btn, .snd { white-space: nowrap; }

@@ -17,11 +17,20 @@
 <div class="vignette" aria-hidden="true"></div>
 <div class="scan" aria-hidden="true"></div>
 
-<!-- boot / intro -->
-<div class="boot" id="boot" aria-hidden="true">
-  <svg class="boot-burst" viewBox="-50 -50 100 100"><g id="burstRays"></g></svg>
-  <div class="boot-log" id="bootLog"></div>
-  <div class="boot-bar"><i id="bootBar"></i></div>
+<!-- intro: orbital drop onto Toronto -->
+<div class="drop-heat" id="dropHeat" aria-hidden="true"></div>
+<div class="drop-veil" id="dropVeil" aria-hidden="true"></div>
+<div class="drop" id="drop">
+  <div class="drop-top" aria-hidden="true"><span class="rec"></span><span>ORBITAL DROP · CLAUDE TO/27</span></div>
+  <div class="drop-mid">
+    <p class="drop-kicker">Drop target: Toronto <span>43.65°N 79.38°W</span></p>
+    <h1 class="drop-title" id="dropTitle">Get ready.</h1>
+    <div class="drop-count" id="dropCount" aria-live="polite"></div>
+  </div>
+  <div class="drop-tele" aria-hidden="true">
+    <span>ALT <b id="dropAlt">1,620</b> km</span><span>SPD <b id="dropSpd">27,600</b> km/h</span><span class="drop-status" id="dropStatus">HOLDING ORBIT</span>
+  </div>
+  <button class="drop-skip" id="dropSkip" type="button">Skip intro <span aria-hidden="true">›</span></button>
 </div>
 
 <header class="nav">
@@ -124,6 +133,7 @@
 
 <script src="vendor/three.min.js"></script>
 <script src="audio.js"></script>
+<script src="earth.js"></script>
 <script src="scene.js"></script>
 </body>
 </html>

@@ -1247,12 +1247,12 @@
     }
     size();
     const pass = (mat, target) => { quad.material = mat; renderer.setRenderTarget(target); renderer.render(qScene, qCam); };
-    function render(glow, aberration) {
-      if (!ok) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
+    function render(glow, aberration, sc = scene, cm = camera) {
+      if (!ok) { renderer.setRenderTarget(null); renderer.render(sc, cm); return; }
       try {
         // scene goes into an HDR buffer without tone mapping; tone mapping happens once, in the composite
         const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
-        renderer.setRenderTarget(main); renderer.render(scene, camera);
+        renderer.setRenderTarget(main); renderer.render(sc, cm);
         renderer.toneMapping = tm;
         bright.uniforms.thr.value = THREE.MathUtils.lerp(1.7, 1.05, glow); bright.uniforms.tex.value = main.texture; pass(bright, h1);
         blur.uniforms.tex.value = h1.texture; blur.uniforms.dir.value.set(1 / (W >> 1), 0); pass(blur, h2);
@@ -1372,37 +1372,125 @@
     panel.querySelectorAll('[data-count]').forEach(el => { const end = +el.dataset.count, t0 = performance.now(); const step = now => { const k = Math.min(1, (now - t0) / 900); el.textContent = Math.round(end * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); });
   }
 
-  /* ================= boot sequence + intro swoop ================= */
+  /* ================= intro: orbital drop onto Toronto ================= */
   let booting = !reduce;
-  const bootEl = $('boot');
   (() => {
-    const g = $('burstRays'); let s = '';
-    for (let i = 0; i < 12; i++) s += `<path d="M-1.6 -6 L1.6 -6 L4 -30 A4 4 0 0 0 -4 -30 Z" fill="${i % 2 ? '#E0623F' : '#F7A26B'}" transform="rotate(${i * 30}) scale(${i % 2 ? 0.86 : 1})"/>`;
-    g.innerHTML = s;
     const track = $('ticker'), items = ['48 HOURS', 'ONE CITY', 'BUILD WITH CLAUDE', 'HARBOURFRONT → U OF T', '[DATES]', 'AGENTS · CIVIC · CREATIVE · DEV TOOLS', 'CO-HOSTED BY UTMIST', 'MIDNIGHT RAMEN', 'SEE YOU AT 3 AM'];
     const row = items.map(x => `<span>${x}</span><b>✦</b>`).join('');
     track.innerHTML = row + row;
   })();
-  function endBoot() { booting = false; document.body.classList.remove('booting'); bootEl.classList.add('done'); }
+  const dropEl = $('drop'), dropVeil = $('dropVeil'), dropHeat = $('dropHeat');
+  const dUI = { title: $('dropTitle'), count: $('dropCount'), alt: $('dropAlt'), spd: $('dropSpd'), status: $('dropStatus') };
+  function endBoot() { booting = false; document.body.classList.remove('booting'); }
+  // the cloud you fall into: soft lumps lit warm from the city below
+  (() => {
+    const c = document.createElement('canvas'); c.width = 640; c.height = 400; const g = c.getContext('2d');
+    const bg = g.createRadialGradient(320, 200, 0, 320, 200, 420); bg.addColorStop(0, '#B07A64'); bg.addColorStop(1, '#3A2C34'); g.fillStyle = bg; g.fillRect(0, 0, 640, 400);
+    for (let i = 0; i < 220; i++) { const x = rnd(i, 21) * 640, y = rnd(i, 22) * 400, r = 20 + rnd(i, 23) * 90, warm = rnd(i, 24) > 0.45; const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, warm ? 'rgba(255,186,140,.22)' : 'rgba(60,50,70,.25)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2); }
+    $('dropVeil').style.backgroundImage = `url(${c.toDataURL('image/jpeg', 0.8)})`;
+  })();
+  const drop = { phase: booting ? 'space' : 'done', space: null, t0: 0, last: -1, spdKm: 0, clouds: null, paints: 0 };
+  const D_COUNT = [900, 1700, 2500], D_GO = 3300, D_DIVE = 4300, D_CITY = 3600, A0 = 1500, A1 = 14;
+  const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+
+  // puffy cloud deck the drone punches through above Harbourfront (only exists during the intro)
+  function buildCityClouds() {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d');
+    for (let i = 0; i < 34; i++) { const x = 128 + (rnd(i, 1) - 0.5) * 130, y = 128 + (rnd(i, 2) - 0.5) * 100, r = 30 + rnd(i, 3) * 70; const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, 'rgba(255,255,255,.4)'); rg.addColorStop(0.6, 'rgba(255,255,255,.12)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, 256, 256); }
+    const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding;
+    const grp = new THREE.Group(), lo = new THREE.Color(0xF0905E), hi = new THREE.Color(0x8A8FA8);
+    for (let i = 0; i < 46; i++) {
+      const a = rnd(i, 7) * 6.283, r = Math.sqrt(rnd(i, 8)) * 520, y = 900 + rnd(i, 9) * 800;
+      const m = new THREE.SpriteMaterial({ map: tex, color: hi.clone().lerp(lo, 1 - (y - 900) / 800), transparent: true, opacity: 1, depthWrite: false, fog: false });
+      const sp = new THREE.Sprite(m); sp.position.set(-160 + Math.cos(a) * r, y, 90 + Math.sin(a) * r); sp.scale.setScalar(380 + rnd(i, 10) * 420); sp.material.rotation = rnd(i, 11) * 6.28;
+      grp.add(sp);
+    }
+    grp.renderOrder = 5; scene.add(grp); return grp;
+  }
+  function finishDrop() {
+    if (drop.phase === 'done') return;
+    drop.phase = 'done';
+    if (drop.space) { drop.space.dispose(); drop.space = null; }
+    if (drop.clouds) { scene.remove(drop.clouds); drop.clouds.children.forEach(c => c.material.dispose()); drop.clouds = null; }
+    dropEl.classList.add('gone'); dropVeil.style.opacity = 0; dropHeat.style.opacity = 0;
+    document.body.classList.remove('dropping');
+  }
+  function skipDrop() {
+    if (drop.phase === 'done') return;
+    finishDrop(); endBoot();
+    flying = false; flight = null; snapCam = true; hoverAmt = 1;
+    camPos.copy(posFor(STOPS[0])); camLook.copy(lookFor(STOPS[0])); applyTime(0, 0, 0); arrive(0);
+  }
+  $('dropSkip').addEventListener('click', skipDrop);
+  addEventListener('keydown', e => { if (e.key === 'Escape') skipDrop(); });
+
+  function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
+  function dropFrame(now) {
+    if (!drop.t0) { drop.t0 = now; dropEl.classList.add('live'); }
+    const t = now - drop.t0, sp = drop.space;
+    if (drop.paints < 2 && t > 250 + drop.paints * 900) { drop.paints++; sp.more(); }
+    let alt, f = 0, plasma = 0, k = 0;
+    if (t < D_GO) {
+      alt = A0 + 120 * (1 - t / D_GO);
+      const n = t < D_COUNT[0] ? -1 : t < D_COUNT[1] ? 3 : t < D_COUNT[2] ? 2 : 1;
+      if (n !== drop.last) { drop.last = n; dUI.count.textContent = n > 0 ? n : ''; dUI.count.classList.remove('tick'); void dUI.count.offsetWidth; if (n > 0) dUI.count.classList.add('tick'); }
+      dUI.status.textContent = 'HOLDING ORBIT';
+    } else {
+      k = Math.min(1, (t - D_GO) / D_DIVE);
+      const e = Math.pow(k, 2.3);
+      alt = A0 * Math.pow(A1 / A0, e);
+      f = 1 - (alt - A1) / (A0 - A1);
+      plasma = smooth(0.1, 0.38, k) * (1 - smooth(0.72, 0.92, k));
+      if (drop.last !== 0) {
+        drop.last = 0; dUI.count.textContent = 'DROP'; dUI.count.classList.remove('tick'); void dUI.count.offsetWidth; dUI.count.classList.add('tick', 'go');
+        dropEl.classList.add('diving'); document.body.classList.add('dropping');
+        if (window.ClaudeAudio) ClaudeAudio.flight(D_DIVE + 1200);
+      }
+      dUI.status.textContent = k < 0.12 ? 'DEORBIT BURN' : plasma > 0.4 ? 'RE-ENTRY · HOLD ON' : alt > 70 ? 'DESCENDING' : 'ENTERING CLOUD DECK';
+    }
+    sp.pose(alt, f, reduce ? 0 : plasma * 1.4 + Math.max(0, k - 0.85) * 2);
+    // orbital speed, bleeding off through re-entry
+    drop.spdKm = t < D_GO ? 27600 : 900 + 26700 * Math.pow(1 - smooth(0.25, 1, k), 1.6);
+    dUI.alt.textContent = fmt(alt); dUI.spd.textContent = fmt(Math.min(99999, drop.spdKm));
+    dropHeat.style.opacity = plasma.toFixed(3);
+    const veil = smooth(80, 26, alt);
+    dropVeil.style.opacity = veil.toFixed(3); dropVeil.style.transform = `scale(${(1.6 - veil * 0.6).toFixed(3)})`;
+    document.body.style.setProperty('--kick', (Math.pow(k, 1.6) * 0.9).toFixed(3));
+    if (window.ClaudeAudio) ClaudeAudio.air(Math.min(1, k * 1.2));
+    post.render(0.95, reduce ? 0 : 0.003 + plasma * 0.018 + veil * 0.01, sp.scene, sp.cam);
+    if (k >= 1) startDropCity(now);
+  }
+  // hand over from space to the city: we're inside the cloud deck, still falling fast, then brake into Harbourfront
+  function startDropCity(now) {
+    drop.space.dispose(); drop.space = null;
+    drop.phase = 'city'; drop.cityT0 = now;
+    endBoot(); document.body.classList.add('dropping'); dropEl.classList.add('city');
+    drop.clouds = buildCityClouds();
+    const p0 = V(-130, 1900, 30), end = posFor(STOPS[0]);
+    camPos.copy(p0); camLook.copy(lookFor(STOPS[0]));
+    aimer.position.copy(p0); aimer.up.set(0, 0, -1); aimer.lookAt(p0.x, 0, p0.z - 1); const qDown = aimer.quaternion.clone(); aimer.up.set(0, 1, 0);
+    aimer.position.copy(end); aimer.lookAt(lookFor(STOPS[0]));
+    flight = { from: 0, to: 0, start: now, dur: D_CITY, path: new THREE.CatmullRomCurve3([p0, V(-190, 820, 170), V(-290, 230, 400), end.clone()]), lookTo: lookFor(STOPS[0]).clone(), qFrom: qDown, qTo: aimer.quaternion.clone(),
+      ease: p => 1 - Math.pow(1 - p, 3.2), qEase: p => smooth(0.1, 0.85, p), kick: p => Math.pow(1 - p, 1.4) };
+    camera.quaternion.copy(qDown); snapCam = false;
+    flying = true; document.body.classList.add('flying'); setPanel(-1);
+  }
+  function dropCity(now) {
+    const p = Math.min(1, (now - drop.cityT0) / D_CITY);
+    dropVeil.style.opacity = (1 - smooth(0.0, 0.2, p)).toFixed(3);
+    dropHeat.style.opacity = 0;
+    if (drop.clouds) drop.clouds.children.forEach(c => { c.material.opacity = 1 - smooth(0.28, 0.5, p); });
+    dropVeil.style.transform = `scale(${(1 + smooth(0, 0.2, p) * 1.6).toFixed(3)})`;   // the cloud rushes past and tears open
+    if (p > 0.5) dropEl.classList.add('gone');
+    if (p >= 1 || !flying) finishDrop();
+  }
   if (booting) {
-    const lines = ['> LINKING DRONE CAM', '> LOADING TORONTO · 1 UNIT = 2 M', '> CN TOWER ONLINE', '> ROUTE: LAKE → U OF T', '> CLAUDE READY'];
-    const log = $('bootLog'), bar = $('bootBar'), t0 = performance.now();
-    const tick = now => {
-      if (!booting) return;
-      const k = Math.min(1, (now - t0) / 1900);
-      bar.style.width = (k * 100) + '%';
-      log.innerHTML = lines.slice(0, Math.ceil(k * lines.length)).map((l, i, a) => l + (i < a.length - 1 || k >= 1 ? ' <b>OK</b>' : '<i>_</i>')).join('<br>');
-      if (k < 1) return requestAnimationFrame(tick);
-      setTimeout(() => {
-        endBoot();
-        camPos.set(-60, 520, 1500); camLook.set(-150, 140, 85);
-        camera.position.copy(camPos); camera.lookAt(camLook); snapCam = false;
-        startFlight(0, 0, performance.now(), 4600);
-      }, 250);
-    };
-    requestAnimationFrame(tick);
+    try { drop.space = window.ClaudeSpace(THREE, { small: Math.max(innerWidth, innerHeight) < 900 }); }
+    catch (e) { console.warn('space intro unavailable', e); drop.phase = 'done'; }
     panels.forEach(p => p.classList.remove('on'));
-  } else endBoot();
+    if (drop.phase === 'done') skipDropFallback();
+  } else { endBoot(); dropEl.classList.add('gone'); }
+  function skipDropFallback() { dropEl.classList.add('gone'); endBoot(); camPos.set(-60, 520, 1500); camLook.set(-150, 140, 85); camera.position.copy(camPos); camera.lookAt(camLook); snapCam = false; startFlight(0, 0, performance.now(), 4600); }
 
   /* ================= input: scroll / swipe / keys ================= */
   const ready = () => !flying && !booting && performance.now() - lastArrive > 700;
@@ -1444,8 +1532,11 @@
     });
   }
   window.__fly = { next: () => flyTo(current + 1), prev: () => flyTo(current - 1), get current() { return current; }, get cam() { return camera; }, get scene() { return scene; }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pts: renderer.info.render.points }; }, logoAt: v => { logoFw.t = v; logoFw.w = 1; }, get lg() { return { c: lgC, up: lgUp, right: lgRight, k: logoFw.k }; }, get flying() { return flying; },
-    jump: i => { endBoot(); snapCam = true; hoverAmt = 1; camPos.copy(posFor(STOPS[i])); camLook.copy(lookFor(STOPS[i])); applyTime(i, i, 0); arrive(i); },
-    view: (p, l, i = current) => { endBoot(); snapCam = true; hoverAmt = 1; flying = false; flight = null; camPos.set(...p); camLook.set(...l); applyTime(i, i, 0); } };
+    dropHold: ms => { drop.hold = ms; },
+    dropSeek: ms => { if (drop.phase === 'space') drop.t0 = performance.now() - ms; else if (drop.phase === 'city') { const x = ms - D_GO - D_DIVE; drop.cityT0 = flight.start = performance.now() - x; } },
+    get dropPhase() { return drop.phase; },
+    jump: i => { finishDrop(); endBoot(); snapCam = true; hoverAmt = 1; camPos.copy(posFor(STOPS[i])); camLook.copy(lookFor(STOPS[i])); applyTime(i, i, 0); arrive(i); },
+    view: (p, l, i = current) => { finishDrop(); endBoot(); snapCam = true; hoverAmt = 1; flying = false; flight = null; camPos.set(...p); camLook.set(...l); applyTime(i, i, 0); } };
 
   /* ================= soundtrack toggle ================= */
   (() => {
@@ -1467,22 +1558,28 @@
   const toLatLon = (x, z) => { const ge = (x - 145) * 2, gn = -z * 2, c = Math.cos(0.29147), s = Math.sin(0.29147); const e = ge * c - gn * s, n = ge * s + gn * c; return [43.6453 + n / 110540, -79.3806 + e / (Math.cos(0.76175) * 111320)]; };
   function frame(now) {
     const t = now / 1000, dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+    if (drop.hold != null) {   // test hook: pin the intro at a given moment
+      if (drop.phase === 'space') drop.t0 = now - drop.hold;
+      else if (drop.phase === 'city' && flight) flight.start = drop.cityT0 = now - (drop.hold - D_GO - D_DIVE);
+    }
+    if (drop.phase === 'space') { dropFrame(now); requestAnimationFrame(frame); return; }
+    if (drop.phase === 'city') dropCity(now);
     let fp = 0;
     if (flying) {
-      const p = Math.min(1, Math.max(0, (now - flight.start) / flight.dur)), e = ease(p); fp = p;
+      const p = Math.min(1, Math.max(0, (now - flight.start) / flight.dur)), e = (flight.ease || ease)(p); fp = p;
       flight.path.getPoint(e, camPos);
       if (p >= 1) camLook.copy(flight.lookTo);
       applyTime(flight.from, flight.to, e);
       if (p >= 1) arrive(flight.to);
     }
-    const kick = flying ? Math.sin(Math.PI * fp) : 0;
+    const kick = flying ? (flight.kick ? flight.kick(fp) : Math.sin(Math.PI * fp)) : 0;
     // idle hover fades in/out instead of switching on, so arriving never jolts the camera
     hoverAmt += ((flying ? 0 : 1) - hoverAmt) * (1 - Math.exp(-dt * 1.2));
     const hover = reduce ? 0 : hoverAmt;
     camera.position.set(camPos.x + Math.sin(t * 0.6) * 1.4 * hover, camPos.y + Math.sin(t * 1.1) * 1.0 * hover, camPos.z + Math.cos(t * 0.5) * 1.4 * hover);
     if (flying && flight) {
-      aimQ.slerpQuaternions(flight.qFrom, flight.qTo, ease(fp));
-      const tan = flight.path.getTangent(ease(fp));
+      aimQ.slerpQuaternions(flight.qFrom, flight.qTo, (flight.qEase || ease)(fp));
+      const tan = flight.path.getTangent((flight.ease || ease)(fp));
       aimQ.multiply(rollQ.setFromAxisAngle(zAxis, -tan.x * 0.12 * kick)); // banking that is zero at both ends
     } else {
       aimer.position.copy(camera.position);
@@ -1543,6 +1640,7 @@
   requestAnimationFrame(frame);
 
   addEventListener('resize', () => {
+    if (drop.space) drop.space.resize();
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
