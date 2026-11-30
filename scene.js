@@ -1168,7 +1168,7 @@
       const t = (logoFw.t += dt);
       lgPts.visible = true;
       const RISE = 1.15, FORM = 1.0, HOLD = 6.5, FALL = 1.8;
-      if (t > RISE + FORM + 1.0) logoFw.seen = true;   // logo fully formed and shown for 1 s: the visitor may scroll on
+      if (t > RISE + FORM + 1.0) logoFw.seen = true;   // logo fully formed and shown for 1 s
       for (let i = 0; i < LG_N; i++) {
         const k = i * 3, r = lgRnd[i], glitter = i >= LG_N - LG_GLITTER;
         let x, y, z, b = 0, cr = 1, cg = 0.8, cb = 0.6;
@@ -1365,77 +1365,8 @@
     if (flying || booting || next < 0 || next >= STOPS.length || next === current) return;
     startFlight(current, next, performance.now(), reduce ? 10 : 3200 + Math.min(1800, camPos.distanceTo(posFor(STOPS[next])) * 2.2));
   }
-  /* ================= scroll-driven travel between stops =================
-     The visitor's scroll moves the camera along the route (scrub.u = where the scroll says, scrub.v = where the camera is,
-     eased toward it). Reaching a stop holds you there for LOCK_MS before you can scroll on past it. */
-  const LOCK_MS = 1500, SEG_PX = 2600, MAX_SPEED = 0.32;   // px of scrolling per stop; camera top speed in stops per second
-  const scrub = { lockMs: LOCK_MS, u: 0, v: 0, parked: true, auto: false, kick: 0, segs: null, lockK: null, lockDir: 0, lockUntil: 0 };
-  function buildSegs() {
-    scrub.segs = STOPS.slice(0, -1).map((A, i) => {
-      const B = STOPS[i + 1], a = posFor(A).clone(), b = posFor(B).clone(), mid = a.clone().lerp(b, 0.5);
-      mid.y = Math.max(a.y, b.y) + Math.max(45, a.distanceTo(b) * 0.16);
-      aimer.up.set(0, 1, 0);
-      aimer.position.copy(a); aimer.lookAt(lookFor(A)); const qFrom = aimer.quaternion.clone();
-      aimer.position.copy(b); aimer.lookAt(lookFor(B));
-      return { path: new THREE.CatmullRomCurve3([a, mid, b]), qFrom, qTo: aimer.quaternion.clone() };
-    });
-  }
-  const canScroll = () => drop.phase === 'done' && !booting && !flying;
-  // move the scroll target by du stops; crossing a stop stops you on it, and you can't go further that way until the hold is over
-  function scrollBy(du) {
-    if (!canScroll() || !du) return;
-    const N = STOPS.length - 1, now = performance.now(), dir = Math.sign(du);
-    // the UTMIST firework stop: stay until the logo has been up for a second
-    if (scrub.parked && current === LOGO_STOP && !reduce && !logoFw.seen) return;
-    if (scrub.lockK != null) {
-      const held = !scrub.lockUntil || now < scrub.lockUntil;
-      if (held && dir === scrub.lockDir) return;
-      scrub.lockK = null; scrub.lockUntil = 0;
-    }
-    const from = scrub.u, kNext = dir > 0 ? Math.floor(from) + 1 : Math.ceil(from) - 1;
-    let to = Math.min(N, Math.max(0, from + du));
-    if (kNext >= 0 && kNext <= N && (dir > 0 ? to >= kNext : to <= kNext)) { to = kNext; scrub.lockK = kNext; scrub.lockDir = dir; scrub.lockUntil = 0; }
-    scrub.auto = false; scrub.u = to; scrub.lastInput = now;
-  }
-  // buttons, keys and route links: glide to a stop on their own
-  function goTo(i, viaKey) {
-    if (!canScroll()) return;
-    i = Math.min(STOPS.length - 1, Math.max(0, i));
-    if (viaKey) { scrollBy(i > scrub.u ? Math.max(1e-3, i - scrub.u) : Math.min(-1e-3, i - scrub.u)); scrub.auto = true; return; }
-    scrub.lockK = null; scrub.lockUntil = 0; scrub.u = i; scrub.auto = true;
-  }
-  // per frame: ease the camera toward the scroll position; returns true while it is between stops
-  function scrubFrame(now, dt) {
-    if (scrub.parked && scrub.u === scrub.v) return false;
-    if (!scrub.segs) buildSegs();
-    // let go just short of (or just past) a stop and it settles onto that stop
-    const near = Math.round(scrub.u);
-    if (!scrub.auto && scrub.u !== near && Math.abs(scrub.u - near) < 0.15 && now - (scrub.lastInput || 0) > 600) { scrub.u = near; scrub.auto = true; }
-    const N = STOPS.length - 1, prev = scrub.v;
-    // eased toward the scroll position, but never faster than MAX_SPEED, so a hard flick still glides
-    const lim = MAX_SPEED * (scrub.auto ? 1.3 : 1) * dt;
-    scrub.v += Math.max(-lim, Math.min(lim, (scrub.u - scrub.v) * (1 - Math.exp(-dt * (scrub.auto ? 1.4 : 2.2)))));
-    if (Math.abs(scrub.u - scrub.v) < 0.0015) scrub.v = scrub.u;
-    const vel = Math.abs(scrub.v - prev) / Math.max(dt, 1e-3);
-    scrub.kick += (Math.min(1, vel * 1.6) - scrub.kick) * (1 - Math.exp(-dt * 5));
-    if (scrub.parked) { scrub.parked = false; setPanel(-1); document.body.classList.add('flying'); }
-    if (scrub.v === scrub.u && Number.isInteger(scrub.u)) {   // arrived at a stop
-      const k = scrub.u;
-      scrub.parked = true; scrub.auto = false; scrub.kick = 0;
-      camPos.copy(posFor(STOPS[k])); camLook.copy(lookFor(STOPS[k])); applyTime(k, k, 0);
-      arrive(k);
-      if (scrub.lockK === k && !scrub.lockUntil) scrub.lockUntil = now + scrub.lockMs;
-      return false;
-    }
-    const i = Math.min(N - 1, Math.max(0, Math.floor(scrub.v))), p = Math.min(1, Math.max(0, scrub.v - i)), seg = scrub.segs[i];
-    seg.path.getPoint(p, camPos);
-    applyTime(i, i + 1, p);
-    aimQ.slerpQuaternions(seg.qFrom, seg.qTo, p * p * (3 - 2 * p));
-    return true;
-  }
   function arrive(i) {
     current = i; flying = false; flight = null; lastArrive = performance.now();
-    if (!scrub.parked || scrub.u !== i) { scrub.u = scrub.v = i; scrub.parked = true; }
     if (window.ClaudeAudio) ClaudeAudio.land(i);
     if (i === LOGO_STOP) { logoFw.next = performance.now() + 500; logoFw.seen = false; }
     document.body.classList.remove('flying');
@@ -1619,29 +1550,36 @@
   function skipDropFallback() { dropEl.classList.add('gone'); endBoot(); camPos.set(-60, 520, 1500); camLook.set(-150, 140, 85); camera.position.copy(camPos); camera.lookAt(camLook); snapCam = false; startFlight(0, 0, performance.now(), 4600); }
 
   /* ================= input: scroll / swipe / keys ================= */
-  // the drop itself starts with a click or tap only (so the music can start with it); after that, scrolling moves you along the route
+  // after landing you can't fly on for a moment; at the UTMIST firework stop, not until the logo has been up for a second
+  const ready = () => !flying && !booting && performance.now() - lastArrive > 700 && !(current === LOGO_STOP && !reduce && !logoFw.seen);
+  let wheelAcc = 0, wheelTimer = 0;
   addEventListener('wheel', e => {
     e.preventDefault();
-    const px = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1);
-    scrollBy(px / SEG_PX);
+    if (drop.phase === 'space') return;   // the drop starts with a click or tap only, so the music can start with it
+    if (!ready()) { wheelAcc = 0; return; }
+    wheelAcc += e.deltaY;
+    clearTimeout(wheelTimer); wheelTimer = setTimeout(() => (wheelAcc = 0), 200);
+    if (wheelAcc > 40) { wheelAcc = 0; flyTo(current + 1); }
+    else if (wheelAcc < -40) { wheelAcc = 0; flyTo(current - 1); }
   }, { passive: false });
   let touchY = null;
   addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
-  addEventListener('touchmove', e => {
-    if (touchY == null) return;
-    const y = e.touches[0].clientY; scrollBy((touchY - y) / (innerHeight * 2.4)); touchY = y;
+  addEventListener('touchend', e => {
+    if (drop.phase === 'space') { touchY = null; return; }
+    if (touchY == null || !ready()) return;
+    const dy = touchY - e.changedTouches[0].clientY; touchY = null;
+    if (dy > 40) flyTo(current + 1); else if (dy < -40) flyTo(current - 1);
   }, { passive: true });
-  addEventListener('touchend', () => { touchY = null; }, { passive: true });
   addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') return;
     if (drop.phase === 'space') { if ([' ', 'Enter'].includes(e.key) && e.target.tagName !== 'BUTTON') { e.preventDefault(); goDrop(); } else if (['ArrowDown', 'PageDown', 'ArrowUp', 'PageUp'].includes(e.key)) e.preventDefault(); return; }
-    if (['ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); goTo(Math.floor(scrub.u) + 1, true); }
-    if (['ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); goTo(Math.ceil(scrub.u) - 1, true); }
+    if (['ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); if (ready()) flyTo(current + 1); }
+    if (['ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); if (ready()) flyTo(current - 1); }
   });
   document.querySelectorAll('[data-goto]').forEach(a => a.addEventListener('click', e => {
     e.preventDefault();
     const target = +a.dataset.goto;
-    if (target !== scrub.u) goTo(target);
+    if (ready() && target !== current) flyTo(target);
   }));
   // pixel cursor trail (mouse / trackpad only)
   if (matchMedia('(pointer: fine)').matches && !reduce) {
@@ -1654,10 +1592,11 @@
       document.body.appendChild(d); setTimeout(() => d.remove(), 650);
     });
   }
-  window.__fly = { next: () => goTo(current + 1), prev: () => goTo(current - 1), scrollBy: px => scrollBy(px / SEG_PX), set lockMs(v) { scrub.lockMs = v; }, get scrub() { return { logoSeen: !!logoFw.seen, u: scrub.u, v: scrub.v, parked: scrub.parked, lockK: scrub.lockK, lockUntil: scrub.lockUntil }; }, get flying() { return flying || !scrub.parked; }, get current() { return current; }, get cam() { return camera; }, get scene() { return scene; }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pts: renderer.info.render.points }; }, logoAt: v => { logoFw.t = v; logoFw.w = 1; }, get lg() { return { c: lgC, up: lgUp, right: lgRight, k: logoFw.k }; }, get flying() { return flying; },
+  window.__fly = { next: () => flyTo(current + 1), prev: () => flyTo(current - 1), get current() { return current; }, get cam() { return camera; }, get scene() { return scene; }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pts: renderer.info.render.points }; }, logoAt: v => { logoFw.t = v; logoFw.w = 1; }, get lg() { return { c: lgC, up: lgUp, right: lgRight, k: logoFw.k }; }, get flying() { return flying; },
     dropHold: ms => { drop.hold = ms; },
     dropGo: () => goDrop(),
     get dropPhase() { return drop.phase; },
+    get logoSeen() { return !!logoFw.seen; },
     get quality() { return { pr: quality.pr, ema: Math.round(quality.ema) }; },
     stats: () => { const ar = renderer.info.autoReset; renderer.info.autoReset = false; renderer.info.reset(); renderer.setRenderTarget(null); renderer.render(scene, camera); const r = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pts: renderer.info.render.points, programs: renderer.info.programs.length, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries, pr: renderer.getPixelRatio() }; renderer.info.autoReset = ar; return r; },
     jump: i => { finishDrop(); endBoot(); snapCam = true; hoverAmt = 1; camPos.copy(posFor(STOPS[i])); camLook.copy(lookFor(STOPS[i])); applyTime(i, i, 0); arrive(i); },
@@ -1700,18 +1639,16 @@
       if (p >= 1) arrive(flight.to);
     }
     if (drop.phase === 'city') dropCity(now);
-    const scrubbing = !flying && drop.phase === 'done' && scrubFrame(now, dt);
-    const moving = flying || scrubbing;
-    const kick = flying ? (flight.kick ? flight.kick(fp) : Math.sin(Math.PI * fp)) : scrubbing ? scrub.kick : 0;
+    const kick = flying ? (flight.kick ? flight.kick(fp) : Math.sin(Math.PI * fp)) : 0;
     // idle hover fades in/out instead of switching on, so arriving never jolts the camera
-    hoverAmt += ((moving ? 0 : 1) - hoverAmt) * (1 - Math.exp(-dt * 1.2));
+    hoverAmt += ((flying ? 0 : 1) - hoverAmt) * (1 - Math.exp(-dt * 1.2));
     const hover = reduce ? 0 : hoverAmt;
     camera.position.set(camPos.x + Math.sin(t * 0.6) * 1.4 * hover, camPos.y + Math.sin(t * 1.1) * 1.0 * hover, camPos.z + Math.cos(t * 0.5) * 1.4 * hover);
     if (flying && flight) {
       if (flight.qFn) flight.qFn(fp, aimQ); else aimQ.slerpQuaternions(flight.qFrom, flight.qTo, (flight.qEase || ease)(fp));
       const tan = flight.path.getTangent((flight.ease || ease)(fp));
       aimQ.multiply(rollQ.setFromAxisAngle(zAxis, -tan.x * 0.12 * kick)); // banking that is zero at both ends
-    } else if (!scrubbing) {
+    } else {
       aimer.position.copy(camera.position);
       if (logoFw.w > 0.001 && current === LOGO_STOP) { logoFw.look.copy(camLook).lerp(logoLook(camPos), logoFw.w); aimer.lookAt(logoFw.look); } else aimer.lookAt(camLook);
       aimQ.copy(aimer.quaternion);
@@ -1720,7 +1657,7 @@
     else camera.quaternion.slerp(aimQ, 1 - Math.exp(-dt * 9));
     camera.fov = 50 + (reduce ? 0 : kick * 16); camera.updateProjectionMatrix();
     setKick(kick);
-    renderer.shadowMap.needsUpdate = moving ? frameN % 2 === 0 : frameN % 10 === 0;
+    renderer.shadowMap.needsUpdate = flying ? frameN % 2 === 0 : frameN % 10 === 0;
     if (window.ClaudeAudio) ClaudeAudio.air(kick);
     skyDome.position.copy(camera.position);
     sun.target.position.copy(camLook).setY(0);
@@ -1744,8 +1681,8 @@
       // TORONTO sign cycles colours letter by letter
       (window.__signMats || []).forEach((m, i) => { m.emissive.setHSL((0.975 + 0.135 * (0.5 + 0.5 * Math.sin(t * 0.9 - i * 0.7))) % 1, 0.95, 0.52); m.color.copy(m.emissive); m.emissiveIntensity = 0.25 + glowNow * 0.9; });
       searchlights.forEach(({ pivot, k }) => { pivot.rotation.set(0.32 + 0.12 * Math.sin(t * 0.7 + k), t * 0.45 + k * 1.05, 0, 'YXZ'); });
-      updateFireworks(dt, current === STOPS.length - 1 && !moving);
-      updateLogo(dt, current === LOGO_STOP && !moving, now);
+      updateFireworks(dt, current === STOPS.length - 1 && !flying);
+      updateLogo(dt, current === LOGO_STOP && !flying, now);
       searchMat.uniforms.uDim.value = 1 - (current === LOGO_STOP ? logoFw.w : 0) * 0.85; // let the logo own the sky
     }
     const near = Math.max(0, 1 - camera.position.distanceTo(burst.position) / 420);
@@ -1777,7 +1714,6 @@
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     post.size();
-    scrub.segs = null;
-    if (!flying && scrub.parked) { camPos.copy(posFor(STOPS[current])); camLook.copy(lookFor(STOPS[current])); }
+    if (!flying) camLook.copy(lookFor(STOPS[current]));
   });
 })();
