@@ -1168,6 +1168,7 @@
       const t = (logoFw.t += dt);
       lgPts.visible = true;
       const RISE = 1.15, FORM = 1.0, HOLD = 6.5, FALL = 1.8;
+      if (t > RISE + FORM + 1.0) logoFw.seen = true;   // logo fully formed and shown for 1 s: the visitor may scroll on
       for (let i = 0; i < LG_N; i++) {
         const k = i * 3, r = lgRnd[i], glitter = i >= LG_N - LG_GLITTER;
         let x, y, z, b = 0, cr = 1, cg = 0.8, cb = 0.6;
@@ -1367,7 +1368,7 @@
   /* ================= scroll-driven travel between stops =================
      The visitor's scroll moves the camera along the route (scrub.u = where the scroll says, scrub.v = where the camera is,
      eased toward it). Reaching a stop holds you there for LOCK_MS before you can scroll on past it. */
-  const LOCK_MS = 1500, SEG_PX = 900;
+  const LOCK_MS = 1500, SEG_PX = 2600, MAX_SPEED = 0.32;   // px of scrolling per stop; camera top speed in stops per second
   const scrub = { lockMs: LOCK_MS, u: 0, v: 0, parked: true, auto: false, kick: 0, segs: null, lockK: null, lockDir: 0, lockUntil: 0 };
   function buildSegs() {
     scrub.segs = STOPS.slice(0, -1).map((A, i) => {
@@ -1384,6 +1385,8 @@
   function scrollBy(du) {
     if (!canScroll() || !du) return;
     const N = STOPS.length - 1, now = performance.now(), dir = Math.sign(du);
+    // the UTMIST firework stop: stay until the logo has been up for a second
+    if (scrub.parked && current === LOGO_STOP && !reduce && !logoFw.seen) return;
     if (scrub.lockK != null) {
       const held = !scrub.lockUntil || now < scrub.lockUntil;
       if (held && dir === scrub.lockDir) return;
@@ -1409,10 +1412,12 @@
     const near = Math.round(scrub.u);
     if (!scrub.auto && scrub.u !== near && Math.abs(scrub.u - near) < 0.15 && now - (scrub.lastInput || 0) > 600) { scrub.u = near; scrub.auto = true; }
     const N = STOPS.length - 1, prev = scrub.v;
-    scrub.v += (scrub.u - scrub.v) * (1 - Math.exp(-dt * (scrub.auto ? 1.7 : 3.4)));
+    // eased toward the scroll position, but never faster than MAX_SPEED, so a hard flick still glides
+    const lim = MAX_SPEED * (scrub.auto ? 1.3 : 1) * dt;
+    scrub.v += Math.max(-lim, Math.min(lim, (scrub.u - scrub.v) * (1 - Math.exp(-dt * (scrub.auto ? 1.4 : 2.2)))));
     if (Math.abs(scrub.u - scrub.v) < 0.0015) scrub.v = scrub.u;
     const vel = Math.abs(scrub.v - prev) / Math.max(dt, 1e-3);
-    scrub.kick += (Math.min(1, vel * 0.55) - scrub.kick) * (1 - Math.exp(-dt * 5));
+    scrub.kick += (Math.min(1, vel * 1.6) - scrub.kick) * (1 - Math.exp(-dt * 5));
     if (scrub.parked) { scrub.parked = false; setPanel(-1); document.body.classList.add('flying'); }
     if (scrub.v === scrub.u && Number.isInteger(scrub.u)) {   // arrived at a stop
       const k = scrub.u;
@@ -1432,7 +1437,7 @@
     current = i; flying = false; flight = null; lastArrive = performance.now();
     if (!scrub.parked || scrub.u !== i) { scrub.u = scrub.v = i; scrub.parked = true; }
     if (window.ClaudeAudio) ClaudeAudio.land(i);
-    if (i === LOGO_STOP) logoFw.next = performance.now() + 500;
+    if (i === LOGO_STOP) { logoFw.next = performance.now() + 500; logoFw.seen = false; }
     document.body.classList.remove('flying');
     setPanel(i);
   }
@@ -1624,7 +1629,7 @@
   addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
   addEventListener('touchmove', e => {
     if (touchY == null) return;
-    const y = e.touches[0].clientY; scrollBy((touchY - y) / (innerHeight * 0.85)); touchY = y;
+    const y = e.touches[0].clientY; scrollBy((touchY - y) / (innerHeight * 2.4)); touchY = y;
   }, { passive: true });
   addEventListener('touchend', () => { touchY = null; }, { passive: true });
   addEventListener('keydown', e => {
@@ -1649,7 +1654,7 @@
       document.body.appendChild(d); setTimeout(() => d.remove(), 650);
     });
   }
-  window.__fly = { next: () => goTo(current + 1), prev: () => goTo(current - 1), scrollBy: px => scrollBy(px / SEG_PX), set lockMs(v) { scrub.lockMs = v; }, get scrub() { return { u: scrub.u, v: scrub.v, parked: scrub.parked, lockK: scrub.lockK, lockUntil: scrub.lockUntil }; }, get flying() { return flying || !scrub.parked; }, get current() { return current; }, get cam() { return camera; }, get scene() { return scene; }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pts: renderer.info.render.points }; }, logoAt: v => { logoFw.t = v; logoFw.w = 1; }, get lg() { return { c: lgC, up: lgUp, right: lgRight, k: logoFw.k }; }, get flying() { return flying; },
+  window.__fly = { next: () => goTo(current + 1), prev: () => goTo(current - 1), scrollBy: px => scrollBy(px / SEG_PX), set lockMs(v) { scrub.lockMs = v; }, get scrub() { return { logoSeen: !!logoFw.seen, u: scrub.u, v: scrub.v, parked: scrub.parked, lockK: scrub.lockK, lockUntil: scrub.lockUntil }; }, get flying() { return flying || !scrub.parked; }, get current() { return current; }, get cam() { return camera; }, get scene() { return scene; }, get info() { return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, pts: renderer.info.render.points }; }, logoAt: v => { logoFw.t = v; logoFw.w = 1; }, get lg() { return { c: lgC, up: lgUp, right: lgRight, k: logoFw.k }; }, get flying() { return flying; },
     dropHold: ms => { drop.hold = ms; },
     dropGo: () => goDrop(),
     get dropPhase() { return drop.phase; },
