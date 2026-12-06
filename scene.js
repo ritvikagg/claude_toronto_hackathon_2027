@@ -1566,11 +1566,18 @@
     else if (wheelAcc < -40) { wheelAcc = 0; flyTo(current - 1); }
   }, { passive: false });
   let touchY = null;
-  addEventListener('touchstart', e => { touchY = e.touches[0].clientY; }, { passive: true });
+  // a swipe that scrolls a long panel's text doesn't also fly you on: only once the text is at its end
+  let touchCan = null;
+  addEventListener('touchstart', e => {
+    touchY = e.touches[0].clientY;
+    const pn = e.target.closest && e.target.closest('.panel');
+    touchCan = pn && pn.scrollHeight > pn.clientHeight + 2 ? { up: pn.scrollTop > 2, down: pn.scrollTop + pn.clientHeight < pn.scrollHeight - 2 } : null;
+  }, { passive: true });
   addEventListener('touchend', e => {
     if (drop.phase === 'space') { touchY = null; return; }
     if (touchY == null || !ready()) return;
     const dy = touchY - e.changedTouches[0].clientY; touchY = null;
+    if (touchCan && ((dy > 0 && touchCan.down) || (dy < 0 && touchCan.up))) return;
     if (dy > 40) flyTo(current + 1); else if (dy < -40) flyTo(current - 1);
   }, { passive: true });
   addEventListener('keydown', e => {
