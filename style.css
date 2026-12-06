@@ -275,3 +275,10 @@ body.booting .panel, body.booting .hud, body.booting .route, body.booting .hint 
 .credit a { color: inherit; }
 @media (max-width: 900px) { 
 .drop.live:not(.diving) > *, body.booting:not(.dropping) #scene { cursor: pointer; }
+
+/* ===== speed pass: no effects that repaint every frame over the 3D view ===== */
+.speed, .scan { display: none !important; }
+.panel::before { animation: none; }
+.glitch::before, .glitch::after { animation: none; display: none; }
+.btn-glow, .btn-glow::after, .route li.on::after, .snd:not(.on) { animation: none; }
+.btn-glow::after { display: none; }

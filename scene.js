@@ -8,16 +8,14 @@
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   /* ================= renderer / scene / camera ================= */
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  // phones skip multisampling: their screens are dense enough that it isn't worth the cost
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !matchMedia('(pointer: coarse)').matches, powerPreference: 'high-performance' });
   // resolution adapts to the device: start at up to 1.5x, then step down (or back up) to hold a smooth frame rate
-  const DPR_MAX = Math.min(devicePixelRatio || 1, 1.5);
-  const quality = { pr: DPR_MAX, ema: 16, frames: 0, last: 0, ups: 0, locked: /[?&]hq\b/.test(location.search) };
+  const DPR_MAX = Math.min(devicePixelRatio || 1, 1.25);
+  const quality = { pr: Math.min(devicePixelRatio || 1, 1), ema: 16, frames: 0, last: 0, ups: 0, locked: /[?&]hq\b/.test(location.search) };
   renderer.setPixelRatio(quality.pr);
   renderer.setSize(innerWidth, innerHeight, false);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.shadowMap.autoUpdate = false;   // re-rendered only while the camera moves (see frame)
-  renderer.shadowMap.needsUpdate = true;
+  renderer.shadowMap.enabled = false;   // no real-time shadows: at night the lights carry the scene, and shadows cost every pixel
   renderer.outputEncoding = THREE.sRGBEncoding;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
@@ -29,7 +27,7 @@
 
   const hemi = new THREE.HemisphereLight(0xFFF1E4, 0x8A6A5A, 0.7);
   const sun = new THREE.DirectionalLight(0xFFD2A8, 1.1);
-  sun.castShadow = true;
+  sun.castShadow = false;
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -520, right: 520, top: 520, bottom: -520, near: 10, far: 2600 });
   sun.shadow.bias = -0.0006;
@@ -44,7 +42,7 @@
       vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: 'varying vec3 vP; void main(){ float h = normalize(vP).y; vec3 top = vec3(0.05,0.11,0.19); vec3 hor = vec3(0.28,0.44,0.54); vec3 gnd = vec3(0.30,0.16,0.08); vec3 c = h > 0.0 ? mix(hor, top, pow(h, 0.55)) : mix(hor, gnd, pow(-h, 0.35)); gl_FragColor = vec4(c, 1.0); }'
     })));
-    scene.environment = pm.fromScene(es, 0, 1, 1000).texture;
+    pm.dispose();   // (environment reflections removed for speed)
   })();
 
   /* gradient sky dome that follows the time of day */
@@ -54,13 +52,15 @@
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform vec3 uTop; uniform vec3 uHor; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y, 0.0, 1.0); gl_FragColor = linearToOutputTexel(vec4(mix(uHor, uTop, pow(h, 0.6)), 1.0)); }'
   }));
-  skyDome.renderOrder = -1;
+  skyDome.renderOrder = 900;   // drawn after the buildings so it only fills the pixels they leave uncovered
   scene.add(skyDome);
 
   /* ================= helpers ================= */
   const rnd = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
   const allMats = [];
-  const std = (color, extra = {}) => { const m = new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.85, metalness: 0.02 }, extra)); m.userData.env = m.metalness > 0.3 ? 0.9 : 0.2; allMats.push(m); return m; };
+  // Lambert instead of physically based shading: far cheaper per pixel, and at night the look is carried by emissive light anyway
+  const std = (color, extra = {}) => { const o = Object.assign({ color, roughness: 0.85, metalness: 0.02 }, extra), metal = o.metalness; delete o.roughness; delete o.metalness; delete o.envMapIntensity;
+    const m = new THREE.MeshLambertMaterial(o); m.metalness = metal; m.userData.env = m.metalness > 0.3 ? 0.9 : 0.2; allMats.push(m); return m; };
   const add = (geo, mat, x, y, z, o = {}) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
@@ -224,7 +224,7 @@
     park: std(0x3F5A3A), park2: std(0x3A5234), turf: std(0x4E8546), sand: std(0x8A7C64), plaza: std(0x6A6560),
     concrete: std(0x8A847C), concreteDark: std(0x5E5953), steel: std(0x9EA3A6, { metalness: 0.6, roughness: 0.4 }),
     cn: std(0x9C968E, { roughness: 0.7, emissive: new THREE.Color(0xE0623F), emissiveIntensity: 0 }),
-    white: std(0xF1EEE8, { roughness: 0.6 }), glassDark: std(0x2A3036, { roughness: 0.08, metalness: 0.85 }),
+    white: std(0xF1EEE8, { roughness: 0.6 }), glassDark: std(0x2A3036, { roughness: 0.08, metalness: 0.85, emissive: new THREE.Color(0xFFB27A), emissiveIntensity: 0.32 }),   // warm lit windows (stands in for the old reflections)
     copper: std(0x6E9C88, { roughness: 0.6 }), slate: std(0x56605E, { roughness: 0.8 }), slateDark: std(0x40474A),
     brickRed: std(0x9A4E3A), pinkStone: std(0xBF8A76), buff: std(0xC9B193), greyStone: std(0xA9A398), ucStone: std(0xBBA78E),
     green: std(0x6E8A5E, { flatShading: true }), trunk: std(0x6A5040),
@@ -475,7 +475,7 @@
     // pixel-letter TORONTO sign in front of the pool (lit at night)
     window.__signMats = [];
     'TORONTO'.split('').forEach((ch, li) => {
-      const mat = new THREE.MeshStandardMaterial({ color: 0xFBF6F1, emissive: new THREE.Color(0xE0623F), emissiveIntensity: 0.5, roughness: 0.4 });
+      const mat = new THREE.MeshLambertMaterial({ color: 0xFBF6F1, emissive: new THREE.Color(0xE0623F), emissiveIntensity: 0.5 });
       window.__signMats.push(mat);
       FONT[ch].forEach((row, ry) => [...row].forEach((b, rx) => { if (b === '1') deco('box', mat, 127.6 + li * 9.6 + rx * 2.4, 1.6 + (4 - ry) * 2.4, -388, 2.3, 2.3, 1.6); }));
     });
@@ -497,7 +497,7 @@
     bld(F.stone, -50, 0, -345, 56, 30, 40, 0xD6CDBF);
     bld(F.stone, -50, 30, -345, 24, 18, 22, 0xD6CDBF);
     box(14, 4, 14, M.white, -50, 48, -345);
-    const beaconMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: new THREE.Color(0x3FA0FF), emissiveIntensity: 1 });
+    const beaconMat = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: new THREE.Color(0x3FA0FF), emissiveIntensity: 1 });
     window.__canadaLife = beaconMat;
     cyl(1.6, 2.4, 14, 10, beaconMat, -50, 52, -345, { cast: false });
     // Campbell House (Georgian brick) and the South African War Memorial in the median
@@ -1248,8 +1248,10 @@
         #endif
         gl_FragColor = linearToOutputTexel(gl_FragColor);
       }`);
-    let main, h1, h2, q1, q2, W = 1, H = 1, ok = true;
+    const BLOOM = false;   // full-screen glow pass removed for speed
+    let main, h1, h2, q1, q2, W = 1, H = 1, ok = BLOOM;
     function size() {
+      if (!BLOOM) return;
       const v = renderer.getDrawingBufferSize(new THREE.Vector2()); W = v.x; H = v.y;
       [main, h1, h2, q1, q2].forEach(r => r && r.dispose());
       main = new THREE.WebGLRenderTarget(W, H, Object.assign({}, rtOpts, { depthBuffer: true }));
@@ -1282,10 +1284,10 @@
     function warm(sc, cm) {
       const tm = renderer.toneMapping;
       try {
-        renderer.toneMapping = THREE.NoToneMapping; renderer.setRenderTarget(ok ? main : null);
+        if (ok) renderer.toneMapping = THREE.NoToneMapping; renderer.setRenderTarget(ok ? main : null);   // same settings as a real frame, so the shaders match
         renderer.compile(sc, cm);
         sc.traverse(o => { const ms = o.material ? [].concat(o.material) : []; ms.forEach(m => ['map', 'emissiveMap', 'alphaMap', 'roughnessMap', 'normalMap'].forEach(k => m[k] && m[k].isTexture && renderer.initTexture(m[k]))); });
-        renderer.shadowMap.needsUpdate = true; renderer.render(sc, cm);
+        renderer.render(sc, cm);
       } catch (e) { console.warn('warm-up skipped', e); }
       renderer.toneMapping = tm; renderer.setRenderTarget(null);
     }
@@ -1297,7 +1299,7 @@
     if (dtMs > 200 || quality.locked) return;
     quality.ema += (dtMs - quality.ema) * 0.05; quality.frames++;
     if (quality.frames < 45 || now - quality.last < 1500) return;
-    if (quality.ema > 25 && quality.pr > 0.6) { quality.pr = Math.max(0.6, quality.pr * 0.8); quality.last = now; quality.frames = 0; applyQuality(); }
+    if (quality.ema > 21 && quality.pr > 0.5) { quality.pr = Math.max(0.5, quality.pr * 0.8); quality.last = now; quality.frames = 0; applyQuality(); }
     else if (quality.ema < 12.5 && quality.pr < DPR_MAX && quality.ups < 3) { quality.pr = Math.min(DPR_MAX, quality.pr * 1.15); quality.ups++; quality.last = now; quality.frames = 0; applyQuality(); }
   }
 
@@ -1336,7 +1338,6 @@
     sun.userData.offset = A.sun[2].clone().lerp(B.sun[2], t);
     const g = glowNow = THREE.MathUtils.lerp(A.glow, B.glow, t);
     U_NIGHT.value = g * 1.35;
-    allMats.forEach(m => { m.envMapIntensity = (m.userData.env ?? 0.4) * (1.25 - g * 0.35); });
     M.coral.emissiveIntensity = 0.6 + g * 3.2;
     lampMat.opacity = Math.max(0, g - 0.1);
     floodMat.opacity = Math.max(0, g - 0.3) * 0.55;
@@ -1424,7 +1425,7 @@
 
   // the same cloud deck on the city side: sheets between y = 1850 and 1000 (≈3.7 km to 2 km), plus the in-cloud layer
   function buildCityClouds() {
-    const tex = ClaudeClouds.texture(THREE, 512), grp = new THREE.Group(), ys = [1900, 1700, 1500, 1300, 1100, 900];
+    const tex = ClaudeClouds.texture(THREE, 512), grp = new THREE.Group(), ys = [1900, 1600, 1250, 950];   // four layers (was six) for less overdraw
     ys.forEach((y, i) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), ClaudeClouds.sheetMaterial(THREE, tex, { repeat: [11, 11], offset: [i * 0.29, i * 0.53], cover: 0.62 - i * 0.05, tone: 0.35 + i * 0.12, feather: true }));
       m.rotation.x = -Math.PI / 2; m.position.set(-150, y, 100); m.renderOrder = 20 + i; grp.add(m);
@@ -1535,8 +1536,10 @@
       drop.zoom += 0.016 * (1 - p);
       const u = drop.fog.material.uniforms; u.uZoom.value = drop.zoom; u.uAspect.value = innerWidth / innerHeight;
       u.uOp.value = 1 - smooth(2030, 1850, y);         // the streaming in-cloud layer hands over to the real sheets
+      drop.fog.visible = u.uOp.value > 0.003;
     }
-    if (drop.clouds) drop.clouds.children.forEach(c => { c.material.uniforms.uOp.value = 1 - smooth(0.7, 0.95, p); });
+    // faded sheets, and sheets hidden behind the solid in-cloud layer, aren't drawn at all
+    if (drop.clouds) drop.clouds.children.forEach(c => { const o = c.material.uniforms.uOp.value = 1 - smooth(0.7, 0.95, p); c.visible = o > 0.003 && !(drop.fog && drop.fog.material.uniforms.uOp.value > 0.995); });
     if (p > 0.15 && booting) endBoot();                 // HUD fades in once the city starts to show
     if (p > 0.15) dropEl.classList.add('gone');
     if (p >= 1 || !flying) finishDrop();
@@ -1582,7 +1585,7 @@
     if (ready() && target !== current) flyTo(target);
   }));
   // pixel cursor trail (mouse / trackpad only)
-  if (matchMedia('(pointer: fine)').matches && !reduce) {
+  if (false) {   // cursor trail removed for speed
     let last = 0;
     addEventListener('pointermove', e => {
       const now = performance.now(); if (now - last < 28) return; last = now;
@@ -1657,7 +1660,6 @@
     else camera.quaternion.slerp(aimQ, 1 - Math.exp(-dt * 9));
     camera.fov = 50 + (reduce ? 0 : kick * 16); camera.updateProjectionMatrix();
     setKick(kick);
-    renderer.shadowMap.needsUpdate = flying ? frameN % 2 === 0 : frameN % 10 === 0;
     if (window.ClaudeAudio) ClaudeAudio.air(kick);
     skyDome.position.copy(camera.position);
     sun.target.position.copy(camLook).setY(0);
@@ -1676,7 +1678,7 @@
       if (window.__canadaLife) window.__canadaLife.emissive.set(beaconCols[Math.floor(t / 2) % beaconCols.length]);
       // CN Tower LED show after dark: colours chase through the brand palette
       const ci = (t * 0.25) % showCols.length, c0 = showCols[Math.floor(ci)], c1 = showCols[(Math.floor(ci) + 1) % showCols.length];
-      M.cn.emissive.copy(mixColor(c0, c1, ci % 1)); M.cn.emissiveIntensity = 0.03 + glowNow * 0.2;
+      M.cn.emissive.copy(mixColor(c0, c1, ci % 1)); M.cn.emissiveIntensity = 0.05 + glowNow * 0.42;   // brighter than before: there's no glow pass to lift it any more
       M.coral.emissive.copy(M.cn.emissive);
       // TORONTO sign cycles colours letter by letter
       (window.__signMats || []).forEach((m, i) => { m.emissive.setHSL((0.975 + 0.135 * (0.5 + 0.5 * Math.sin(t * 0.9 - i * 0.7))) % 1, 0.95, 0.52); m.color.copy(m.emissive); m.emissiveIntensity = 0.25 + glowNow * 0.9; });

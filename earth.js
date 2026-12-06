@@ -272,7 +272,12 @@ window.ClaudeSpace = function (THREE, opts = {}) {
     // upper layers are visible from orbit; the lower, thicker ones build in as you get close, so the deck thickens naturally
     cloudLayers.forEach((m, i) => { const near = i < 2 ? 1 : 1 - THREE.MathUtils.smoothstep(alt, 25, 140 + i * 40); m.material.uniforms.uOp.value = vis * near * (alt < CLOUD_ALTS[i] ? 0.0 : 1); });
     fogQuad.material.uniforms.uOp.value = 1 - THREE.MathUtils.smoothstep(alt, 7.0, 11.0);
-    return fogQuad.material.uniforms.uOp.value;
+    // skip drawing anything that can't be seen: faded-out layers, and everything behind the cloud once it fills the screen
+    const fq = fogQuad.material.uniforms.uOp.value, solid = fq > 0.995;
+    scene.children.forEach(o => { if (o !== fogQuad) o.visible = !solid; });
+    if (!solid) { atmo.visible = atmoU.uOp.value > 0.003; cloudLayers.forEach(m => { m.visible = m.material.uniforms.uOp.value > 0.003; }); }
+    fogQuad.visible = fq > 0.003;
+    return fq;
   }
   pose(1700, 0);
 
