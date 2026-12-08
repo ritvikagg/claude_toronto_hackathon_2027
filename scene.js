@@ -558,18 +558,21 @@
     R(kcX, -918, 9, 60); // King's College Rd down to College St
 
     // University College (1859): Romanesque Revival, Norman central tower, quad behind
-    const ucZ = -1088, uc = F.stone, ucC = 0xBDAA90;
+    // floodlit warm at night so it reads as the landmark of the last stop
+    const ucZ = -1088, uc = facade(Object.assign({}, F.stone.userData.opts, { litFrac: 0.65, lit: 0xFFD08A })), ucC = 0xE2CFB2;
+    uc.emissive.set(0xFF9A55); uc.emissiveIntensity = 0.42;
+    const ucLit = std(0xE2CFB2, { emissive: new THREE.Color(0xFF9A55), emissiveIntensity: 0.48 }), ucRoof = std(0x7A8684, { emissive: new THREE.Color(0xFF8A45), emissiveIntensity: 0.14 });
     bld(uc, kcX, 0, ucZ, 92, 14, 16, ucC);
-    roof(92, 16, 8, M.slate, kcX, 14, ucZ);
+    roof(92, 16, 8, ucRoof, kcX, 14, ucZ);
     bld(uc, kcX - 40, 0, ucZ - 26, 14, 13, 44, ucC); bld(uc, kcX + 40, 0, ucZ - 26, 14, 13, 44, ucC); bld(uc, kcX, 0, ucZ - 46, 92, 12, 12, ucC);
-    roof(14, 44, 7, M.slate, kcX - 40, 13, ucZ - 26); roof(14, 44, 7, M.slate, kcX + 40, 13, ucZ - 26); roof(92, 12, 6, M.slate, kcX, 12, ucZ - 46);
+    roof(14, 44, 7, ucRoof, kcX - 40, 13, ucZ - 26); roof(14, 44, 7, ucRoof, kcX + 40, 13, ucZ - 26); roof(92, 12, 6, ucRoof, kcX, 12, ucZ - 46);
     bld(uc, kcX, 0, ucZ + 3, 13, 31, 13, ucC);                                    // central tower
-    battlements(M.ucStone, kcX, ucZ + 3, 13, 13, 31, 2.6, 1.2);
-    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([dx, dz]) => { cyl(1.6, 1.6, 36, 10, M.ucStone, kcX + dx * 6.6, 0, ucZ + 3 + dz * 6.6); add(new THREE.ConeGeometry(2, 5, 10), M.slate, kcX + dx * 6.6, 38.5, ucZ + 3 + dz * 6.6); });
-    add(new THREE.TorusGeometry(3, 0.7, 6, 16, Math.PI), M.ucStone, kcX, 4, ucZ + 9.6, { cast: false });
+    battlements(ucLit, kcX, ucZ + 3, 13, 13, 31, 2.6, 1.2);
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([dx, dz]) => { cyl(1.6, 1.6, 36, 10, ucLit, kcX + dx * 6.6, 0, ucZ + 3 + dz * 6.6); add(new THREE.ConeGeometry(2, 5, 10), ucRoof, kcX + dx * 6.6, 38.5, ucZ + 3 + dz * 6.6); });
+    add(new THREE.TorusGeometry(3, 0.7, 6, 16, Math.PI), ucLit, kcX, 4, ucZ + 9.6, { cast: false });
     box(5.2, 4, 0.5, M.slateDark, kcX, 0, ucZ + 9.5, { cast: false });
     // west end: round tower
-    cyl(5, 5, 22, 16, M.ucStone, kcX - 46, 0, ucZ + 4); add(new THREE.ConeGeometry(6, 9, 16), M.slate, kcX - 46, 26.5, ucZ + 4);
+    cyl(5, 5, 22, 16, ucLit, kcX - 46, 0, ucZ + 4); add(new THREE.ConeGeometry(6, 9, 16), ucRoof, kcX - 46, 26.5, ucZ + 4);
 
     // Soldiers' Tower (1924): Gothic memorial bell tower beside Hart House
     const stX = kcX + 56, stZ = -1094, gs = M.greyStone;
@@ -1364,7 +1367,7 @@
   }
   function flyTo(next) {
     if (flying || booting || next < 0 || next >= STOPS.length || next === current) return;
-    startFlight(current, next, performance.now(), reduce ? 10 : 3200 + Math.min(1800, camPos.distanceTo(posFor(STOPS[next])) * 2.2));
+    startFlight(current, next, performance.now(), reduce ? 10 : 2100 + Math.min(1100, camPos.distanceTo(posFor(STOPS[next])) * 1.4));
   }
   function arrive(i) {
     current = i; flying = false; flight = null; lastArrive = performance.now();
@@ -1409,7 +1412,7 @@
   /* ================= intro: orbital drop onto Toronto ================= */
   let booting = !reduce;
   (() => {
-    const track = $('ticker'), items = ['48 HOURS', 'ONE CITY', 'BUILD WITH CLAUDE', 'HARBOURFRONT → U OF T', '[DATES]', 'AGENTS · CIVIC · CREATIVE · DEV TOOLS', 'CO-HOSTED BY UTMIST', 'MIDNIGHT RAMEN', 'SEE YOU AT 3 AM'];
+    const track = $('ticker'), items = ['48 HOURS', 'ONE CITY', 'BUILD WITH CLAUDE', 'HARBOURFRONT → U OF T', '[DATES]', 'AGENTS · CIVIC · CREATIVE · DEV TOOLS', 'CO-HOSTED BY UTMIST STARTUPS', 'MIDNIGHT RAMEN', 'SEE YOU AT 3 AM'];
     const row = items.map(x => `<span>${x}</span><b>✦</b>`).join('');
     track.innerHTML = row + row;
   })();
@@ -1554,7 +1557,7 @@
 
   /* ================= input: scroll / swipe / keys ================= */
   // after landing you can't fly on for a moment; at the UTMIST firework stop, not until the logo has been up for a second
-  const ready = () => !flying && !booting && performance.now() - lastArrive > 700 && !(current === LOGO_STOP && !reduce && !logoFw.seen);
+  const ready = () => !flying && !booting && performance.now() - lastArrive > 450 && !(current === LOGO_STOP && !reduce && !logoFw.seen);
   let wheelAcc = 0, wheelTimer = 0;
   addEventListener('wheel', e => {
     e.preventDefault();
